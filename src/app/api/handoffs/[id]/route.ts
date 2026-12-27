@@ -11,7 +11,7 @@ export async function PATCH(
   }
 
   const store = getClinicStore();
-  const updated = await store.acknowledgeHandoff(id);
+  const updated = await store.acknowledgeHandoff(id, { requireWebSession: true });
   if (!updated) {
     return NextResponse.json({ error: "Handoff alert not found" }, { status: 404 });
   }

@@ -23,43 +23,34 @@ export async function handleInboundMessage(
   }
 
   const store = deps?.store ?? getClinicStore();
-
-  // Inbound deduplication for Meta WhatsApp webhook retries (wamid)
-  if (input.externalMessageId) {
-    const alreadyProcessed = await store.hasExternalMessage(input.externalMessageId);
-    if (alreadyProcessed) {
-      const existingSnap = await store.getOrCreateSession(
-        clinic.slug,
-        input.sessionKey,
-        input.preferredLang ?? clinic.defaultLang,
-      );
-      return {
-        duplicate: true,
-        reply: "",
-        lang: existingSnap.session.lang,
-        quickReplies: [],
-        pipelineTrace: [],
-        engineUsed: "deterministic",
-        snapshot: existingSnap,
-      };
-    }
-  }
-
   const snapshot = await store.getOrCreateSession(
     clinic.slug,
     input.sessionKey,
     input.preferredLang ?? clinic.defaultLang,
   );
 
-  const lang = detectLanguage(input.text, snapshot.session.lang, input.preferredLang);
-
-  await store.appendMessage({
+  // Atomic inbound deduplication for Meta WhatsApp webhook retries (wamid)
+  const claimed = await store.claimAndAppendInboundMessage({
     sessionId: snapshot.session.id,
     role: "patient",
     channel: input.channel,
     externalMessageId: input.externalMessageId ?? null,
     text: input.text.trim(),
   });
+
+  if (claimed.duplicate) {
+    return {
+      duplicate: true,
+      reply: "",
+      lang: snapshot.session.lang,
+      quickReplies: [],
+      pipelineTrace: [],
+      engineUsed: "deterministic",
+      snapshot,
+    };
+  }
+
+  const lang = detectLanguage(input.text, snapshot.session.lang, input.preferredLang);
 
   const defaultPhone =
     input.patientPhone?.trim() ||

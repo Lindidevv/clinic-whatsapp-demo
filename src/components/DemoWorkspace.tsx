@@ -76,6 +76,7 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
   const [unreadDeskCount, setUnreadDeskCount] = useState(0);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [isTourRunning, setIsTourRunning] = useState(false);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const tourCancelledRef = useRef(false);
   const sessionKeyRef = useRef("");
@@ -126,9 +127,12 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
       if (!sKey || !text.trim()) return null;
 
       setIsSending(true);
+      setErrorBanner(null);
       const startedAt = performance.now();
+      const previousSnapshot = snapshot;
       const previousAptIds = new Set((snapshot?.appointments ?? []).map((a) => a.id));
       const previousHandoffIds = new Set((snapshot?.handoffs ?? []).map((h) => h.id));
+      const optimisticId = `optimistic-${Date.now()}`;
 
       // Optimistically render patient bubble immediately
       setSnapshot((prev) => {
@@ -138,7 +142,7 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
           messages: [
             ...prev.messages,
             {
-              id: `optimistic-${Date.now()}`,
+              id: optimisticId,
               sessionId: prev.session.id,
               role: "patient",
               channel: "web",
@@ -165,7 +169,18 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
         });
 
         if (!res.ok) {
-          setIsSending(false);
+          let errMsg =
+            langRef.current === "en"
+              ? "Could not send message. Please try again."
+              : "Mesazhi nuk u dërgua. Ju lutem provoni përsëri.";
+          try {
+            const body = (await res.json()) as { error?: string };
+            if (body.error) errMsg = body.error;
+          } catch {
+            // ignore JSON parse errors
+          }
+          setSnapshot(previousSnapshot);
+          setErrorBanner(errMsg);
           return null;
         }
 
@@ -204,6 +219,14 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
         }
 
         return data.state;
+      } catch {
+        setSnapshot(previousSnapshot);
+        setErrorBanner(
+          langRef.current === "en"
+            ? "Connection issue. Please check your network and try again."
+            : "Problem me lidhjen. Ju lutem provoni përsëri.",
+        );
+        return null;
       } finally {
         setIsSending(false);
       }
@@ -406,6 +429,23 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
             </button>
           </div>
         </header>
+
+        {/* Error Banner */}
+        {errorBanner ? (
+          <div
+            role="alert"
+            className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-rose-400/35 bg-rose-500/12 px-4 py-2 text-[12px] text-rose-100"
+          >
+            <span>{errorBanner}</span>
+            <button
+              type="button"
+              onClick={() => setErrorBanner(null)}
+              className="cursor-pointer rounded-md border border-rose-400/30 px-2 py-0.5 text-[11px] font-medium hover:bg-rose-500/20"
+            >
+              {lang === "sq" ? "Mbyll" : "Dismiss"}
+            </button>
+          </div>
+        ) : null}
 
         {/* Mobile Tab Switcher (< 1024px) */}
         <div className="mb-3 grid grid-cols-2 gap-2 rounded-xl border border-[#ECF5F1]/10 bg-[#111917] p-1 lg:hidden">

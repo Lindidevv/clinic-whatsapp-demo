@@ -6,6 +6,7 @@ import {
   getUpcomingWorkingDates,
 } from "@/config/clinics";
 import { getClinicStore, getStorageMode } from "@/lib/store";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 import { getMetaStatus } from "@/lib/whatsapp/meta";
 
 function parseLang(raw: string | null): Lang | undefined {
@@ -38,6 +39,25 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Invalid sessionKey" }, { status: 400 });
   }
 
+  if (!sessionKey.startsWith("web:")) {
+    return NextResponse.json(
+      { error: "Public session access is restricted to web sandbox sessions (web:*)" },
+      { status: 403 },
+    );
+  }
+
+  const ip =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip") ||
+    "local";
+  const rate = checkRateLimit(`session:${ip}`, 60, 5 * 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Too many session requests", retryAfterSec: rate.retryAfterSec },
+      { status: 429 },
+    );
+  }
+
   const store = getClinicStore();
   const state = await store.getOrCreateSession(clinic.slug, sessionKey, lang ?? clinic.defaultLang);
   const schedule = buildScheduleMeta(clinic.slug);
@@ -67,7 +87,19 @@ export async function DELETE(request: NextRequest) {
   if (!sessionKey.startsWith("web:")) {
     return NextResponse.json(
       { error: "Only web sandbox sessions (web:*) can be reset" },
-      { status: 400 },
+      { status: 403 },
+    );
+  }
+
+  const ip =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip") ||
+    "local";
+  const rate = checkRateLimit(`session-reset:${ip}`, 30, 5 * 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Too many reset requests", retryAfterSec: rate.retryAfterSec },
+      { status: 429 },
     );
   }
 

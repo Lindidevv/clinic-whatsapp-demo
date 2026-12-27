@@ -103,7 +103,6 @@ export const CLINICS: Record<string, ClinicConfig> = {
           "exam",
           "vizite",
           "vizitë",
-          "konsult",
         ],
       },
       {

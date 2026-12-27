@@ -16,7 +16,7 @@ interface GeminiPart {
 }
 
 interface GeminiContent {
-  role: "user" | "model" | "function";
+  role: "user" | "model";
   parts: GeminiPart[];
 }
 
@@ -123,7 +123,7 @@ function deriveQuickRepliesFromTool(
   ) {
     const slots = lastToolResult.slots as Array<{ dateKey: string; timeSlot: string }>;
     return slots.slice(0, 3).map((s, idx) => ({
-      id: `gm-slot-${idx}-${s.dateKey}-${s.timeSlot}`,
+      id: `slot-${idx}-${s.dateKey}-${s.timeSlot}`,
       title: `${s.dateKey.slice(5)} · ${s.timeSlot}`,
       payload: `${s.dateKey} ${s.timeSlot}`,
     }));
@@ -137,7 +137,7 @@ function deriveQuickRepliesFromTool(
   ) {
     const alts = lastToolResult.alternatives as Array<{ dateKey: string; timeSlot: string }>;
     return alts.slice(0, 3).map((s, idx) => ({
-      id: `gm-alt-${idx}-${s.dateKey}-${s.timeSlot}`,
+      id: `slot-${idx}-${s.dateKey}-${s.timeSlot}`,
       title: `${s.dateKey.slice(5)} · ${s.timeSlot}`,
       payload: `${s.dateKey} ${s.timeSlot}`,
     }));
@@ -167,6 +167,7 @@ export async function callGeminiOrchestrator(
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const startedAt = Date.now();
+  const totalDeadlineMs = startedAt + 5800;
   const trace: PipelineStep[] = [
     {
       stage: "received",
@@ -188,26 +189,59 @@ export async function callGeminiOrchestrator(
 
   let lastToolName: string | null = null;
   let lastToolResult: Record<string, unknown> | null = null;
+  let mutationFallbackReply: string | null = null;
+
+  const buildMutationRecovery = (): OrchestratorOutput | null => {
+    if (!mutationFallbackReply) return null;
+    trace.push({
+      stage: "calendar_sync",
+      label: "Synced Live",
+      detail: lastToolName ?? "mutation_confirmed",
+      ms: Math.max(120, Date.now() - startedAt),
+    });
+    return {
+      reply: mutationFallbackReply,
+      lang: ctx.lang,
+      quickReplies: deriveQuickRepliesFromTool(lastToolName, lastToolResult, ctx.lang),
+      pipelineTrace: trace,
+      engineUsed: "gemini",
+    };
+  };
 
   for (let round = 0; round < 3; round += 1) {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(6000),
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: buildSystemInstruction(ctx) }],
-        },
-        contents,
-        tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
-        generationConfig: {
-          temperature: 0.25,
-          maxOutputTokens: 320,
-        },
-      }),
-    });
+    const remainingMs = totalDeadlineMs - Date.now();
+    if (remainingMs <= 300) {
+      return buildMutationRecovery();
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(remainingMs),
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: buildSystemInstruction(ctx) }],
+          },
+          contents,
+          tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+          generationConfig: {
+            temperature: 0.25,
+            maxOutputTokens: 512,
+            thinkingConfig: { thinkingBudget: 0 },
+          },
+        }),
+      });
+    } catch (err) {
+      const recovered = buildMutationRecovery();
+      if (recovered) return recovered;
+      throw err;
+    }
 
     if (!response.ok) {
+      const recovered = buildMutationRecovery();
+      if (recovered) return recovered;
       throw new Error(`Gemini HTTP ${response.status}`);
     }
 
@@ -221,7 +255,7 @@ export async function callGeminiOrchestrator(
         .join("")
         .trim();
       if (!replyText) {
-        return null;
+        return buildMutationRecovery();
       }
 
       if (trace.length === 1) {
@@ -277,11 +311,16 @@ export async function callGeminiOrchestrator(
         break;
       }
       case "book_appointment": {
+        const patientName = typeof args.patientName === "string" ? args.patientName.trim() : "";
+        if (!patientName) {
+          toolResult = { ok: false, reason: "missing_patient_name" };
+          break;
+        }
         const booked = await ctx.tools.bookAppointment({
-          serviceId: String(args.serviceId ?? "cleaning"),
+          serviceId: String(args.serviceId ?? ""),
           dateKey: String(args.dateKey ?? ""),
           timeSlot: String(args.timeSlot ?? ""),
-          patientName: String(args.patientName ?? "Pacient Demo"),
+          patientName,
           lang: ctx.lang,
         });
         if (booked.ok && booked.appointment) {
@@ -289,6 +328,10 @@ export async function callGeminiOrchestrator(
             patientName: booked.appointment.patientName,
             pendingIntent: null,
           });
+          mutationFallbackReply =
+            ctx.lang === "sq"
+              ? `Termini u konfirmua për ${booked.appointment.patientName} më ${booked.appointment.dateKey} në ${booked.appointment.timeSlot} (${booked.appointment.serviceLabel}, ${booked.appointment.doctorName}).`
+              : `Appointment confirmed for ${booked.appointment.patientName} on ${booked.appointment.dateKey} at ${booked.appointment.timeSlot} (${booked.appointment.serviceLabel}, ${booked.appointment.doctorName}).`;
         }
         toolResult = booked as unknown as Record<string, unknown>;
         break;
@@ -298,6 +341,12 @@ export async function callGeminiOrchestrator(
           newDateKey: String(args.newDateKey ?? ""),
           newTimeSlot: String(args.newTimeSlot ?? ""),
         });
+        if (moved.ok && moved.appointment) {
+          mutationFallbackReply =
+            ctx.lang === "sq"
+              ? `Termini u zhvendos në ${moved.appointment.dateKey} në ${moved.appointment.timeSlot}.`
+              : `Your appointment has been rescheduled to ${moved.appointment.dateKey} at ${moved.appointment.timeSlot}.`;
+        }
         toolResult = moved as unknown as Record<string, unknown>;
         break;
       }
@@ -305,6 +354,12 @@ export async function callGeminiOrchestrator(
         const cancelled = await ctx.tools.cancelAppointment(
           typeof args.appointmentId === "string" ? args.appointmentId : undefined,
         );
+        if (cancelled) {
+          mutationFallbackReply =
+            ctx.lang === "sq"
+              ? `Termini më ${cancelled.dateKey} në ${cancelled.timeSlot} u anulua.`
+              : `Your appointment on ${cancelled.dateKey} at ${cancelled.timeSlot} has been cancelled.`;
+        }
         toolResult = { ok: Boolean(cancelled), appointment: cancelled };
         break;
       }
@@ -314,6 +369,10 @@ export async function callGeminiOrchestrator(
           severity: args.severity === "normal" ? "normal" : "urgent",
           patientName: ctx.snapshot.session.patientName ?? undefined,
         });
+        mutationFallbackReply =
+          ctx.lang === "sq"
+            ? `Sapo njoftova recepsionin e ${ctx.clinic.name}. Ekipi do t'ju kontaktojë së shpejti.`
+            : `I have alerted the ${ctx.clinic.name} reception desk. Our team will reach out shortly.`;
         toolResult = { ok: true, handoff };
         break;
       }
@@ -334,10 +393,10 @@ export async function callGeminiOrchestrator(
 
     contents.push({ role: "model", parts: [{ functionCall: fnCall }] });
     contents.push({
-      role: "function",
+      role: "user",
       parts: [{ functionResponse: { name: fnCall.name, response: toolResult } }],
     });
   }
 
-  return null;
+  return buildMutationRecovery();
 }

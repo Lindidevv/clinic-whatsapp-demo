@@ -35,6 +35,26 @@ function cloneSnapshot(bucket: InternalBucket): SessionSnapshot {
   });
 }
 
+function toMinutes(timeSlot: string): number {
+  const [h, m] = timeSlot.split(":").map(Number);
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+}
+
+function slotsOverlap(
+  aTime: string,
+  aDurationMin: number,
+  bTime: string,
+  bDurationMin: number,
+): boolean {
+  const aStart = toMinutes(aTime);
+  const aEnd = aStart + Math.max(1, aDurationMin);
+  const bStart = toMinutes(bTime);
+  const bEnd = bStart + Math.max(1, bDurationMin);
+  return aStart < bEnd && bStart < aEnd;
+}
+
+const MAX_MEMORY_SESSIONS = 500;
+
 export class MemoryClinicStore implements ClinicStore {
   private readonly bucketsById = new Map<string, InternalBucket>();
   private readonly idByCompositeKey = new Map<string, string>();
@@ -117,6 +137,23 @@ export class MemoryClinicStore implements ClinicStore {
     }
 
     const bucket = this.createFreshBucket(clinicSlug, sessionKey, defaultLang);
+    if (this.bucketsById.size >= MAX_MEMORY_SESSIONS) {
+      const oldestId = this.bucketsById.keys().next().value;
+      if (oldestId) {
+        const oldest = this.bucketsById.get(oldestId);
+        if (oldest) {
+          this.idByCompositeKey.delete(
+            this.compositeKey(oldest.session.clinicSlug, oldest.session.sessionKey),
+          );
+          for (const msg of oldest.messages) {
+            if (msg.externalMessageId) {
+              this.externalMessageIds.delete(msg.externalMessageId);
+            }
+          }
+        }
+        this.bucketsById.delete(oldestId);
+      }
+    }
     this.bucketsById.set(bucket.session.id, bucket);
     this.idByCompositeKey.set(key, bucket.session.id);
     return cloneSnapshot(bucket);
@@ -178,6 +215,19 @@ export class MemoryClinicStore implements ClinicStore {
     return this.externalMessageIds.has(externalMessageId);
   }
 
+  async claimAndAppendInboundMessage(
+    input: AppendMessageInput,
+  ): Promise<{ duplicate: true } | { duplicate: false; message: StoredMessage }> {
+    if (input.externalMessageId) {
+      if (this.externalMessageIds.has(input.externalMessageId)) {
+        return { duplicate: true };
+      }
+      this.externalMessageIds.add(input.externalMessageId);
+    }
+    const message = await this.appendMessage(input);
+    return { duplicate: false, message };
+  }
+
   async appendMessage(input: AppendMessageInput): Promise<StoredMessage> {
     const bucket = this.bucketsById.get(input.sessionId);
     if (!bucket) {
@@ -224,7 +274,7 @@ export class MemoryClinicStore implements ClinicStore {
       (apt) =>
         apt.status !== "cancelled" &&
         apt.dateKey === input.dateKey &&
-        apt.timeSlot === input.timeSlot,
+        slotsOverlap(apt.timeSlot, apt.durationMin, input.timeSlot, input.durationMin),
     );
     if (conflict) {
       return { ok: false, reason: "slot_taken" };
@@ -282,7 +332,7 @@ export class MemoryClinicStore implements ClinicStore {
         apt.id !== target.id &&
         apt.status !== "cancelled" &&
         apt.dateKey === input.newDateKey &&
-        apt.timeSlot === input.newTimeSlot,
+        slotsOverlap(apt.timeSlot, apt.durationMin, input.newTimeSlot, target.durationMin),
     );
     if (conflict) {
       return { ok: false, reason: "slot_taken" };
@@ -348,10 +398,16 @@ export class MemoryClinicStore implements ClinicStore {
     return structuredClone(handoff);
   }
 
-  async acknowledgeHandoff(handoffId: string): Promise<StoredHandoff | null> {
+  async acknowledgeHandoff(
+    handoffId: string,
+    options?: { requireWebSession?: boolean },
+  ): Promise<StoredHandoff | null> {
     for (const bucket of this.bucketsById.values()) {
       const target = bucket.handoffs.find((h) => h.id === handoffId);
       if (target) {
+        if (options?.requireWebSession && !bucket.session.sessionKey.startsWith("web:")) {
+          return null;
+        }
         target.status = "acknowledged";
         bucket.session.updatedAt = new Date().toISOString();
         return structuredClone(target);

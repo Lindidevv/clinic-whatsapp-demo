@@ -100,10 +100,16 @@ export function extractMetaInboundMessages(payload: unknown): MetaInboundMessage
         if (msg.type === "text" && msg.text?.body) {
           text = msg.text.body.trim();
         } else if (msg.type === "interactive") {
-          text =
-            msg.interactive?.button_reply?.title?.trim() ||
-            msg.interactive?.list_reply?.title?.trim() ||
-            "";
+          const btnId = msg.interactive?.button_reply?.id?.trim() || "";
+          const slotIdMatch = btnId.match(/(20\d{2}-\d{2}-\d{2})-(\d{2}:\d{2})$/);
+          if (slotIdMatch) {
+            text = `${slotIdMatch[1]} ${slotIdMatch[2]}`;
+          } else {
+            text =
+              msg.interactive?.button_reply?.title?.trim() ||
+              msg.interactive?.list_reply?.title?.trim() ||
+              "";
+          }
         }
 
         if (!text) continue;

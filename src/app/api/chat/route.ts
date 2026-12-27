@@ -31,6 +31,13 @@ export async function POST(request: NextRequest) {
   }
 
   const { clinicSlug, sessionKey, text, lang } = parsed.data;
+  if (!sessionKey.startsWith("web:")) {
+    return NextResponse.json(
+      { error: "Public chat endpoint only accepts web sandbox sessions (web:*)" },
+      { status: 403 },
+    );
+  }
+
   const clinic = getClinicConfig(clinicSlug);
   if (!clinic) {
     return NextResponse.json({ error: "Unknown clinicSlug" }, { status: 404 });
@@ -40,7 +47,7 @@ export async function POST(request: NextRequest) {
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     request.headers.get("x-real-ip") ||
     "local";
-  const rate = checkRateLimit(`chat:${ip}:${sessionKey}`, 45, 5 * 60 * 1000);
+  const rate = checkRateLimit(`chat:${ip}`, 30, 5 * 60 * 1000);
   if (!rate.allowed) {
     return NextResponse.json(
       {

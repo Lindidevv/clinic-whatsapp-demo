@@ -147,8 +147,8 @@ export function WhatsAppStatusModal({
               </li>
               <li>
                 {lang === "sq"
-                  ? "Shtoni 4 variablat ENV në Vercel — mesazhet reale hyjnë direkt në këtë kalendar."
-                  : "Add the 4 env vars in Vercel — real patient texts book straight onto this desk."}
+                  ? "Shtoni 4 variablat ENV në Vercel — mesazhet reale në WhatsApp përpunohen nga i njëjti motor rezervimi dhe databazë (gati për t'u lidhur me kalendarin e përbashkët të klinikës)."
+                  : "Add the 4 env vars in Vercel — real patient WhatsApp messages run through the same booking engine and database (isolated from this web sandbox until connected to your clinic's shared calendar)."}
               </li>
             </ol>
             <div className="mt-2.5 flex items-center gap-2 font-mono text-[11px] text-[#8FA59D]">

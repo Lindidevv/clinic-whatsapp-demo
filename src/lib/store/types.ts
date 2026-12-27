@@ -141,6 +141,9 @@ export interface ClinicStore {
     },
   ): Promise<StoredSession>;
   hasExternalMessage(externalMessageId: string): Promise<boolean>;
+  claimAndAppendInboundMessage(
+    input: AppendMessageInput,
+  ): Promise<{ duplicate: true } | { duplicate: false; message: StoredMessage }>;
   appendMessage(input: AppendMessageInput): Promise<StoredMessage>;
   listAppointments(sessionId: string): Promise<StoredAppointment[]>;
   createAppointment(
@@ -153,6 +156,9 @@ export interface ClinicStore {
   >;
   cancelAppointment(sessionId: string, appointmentId?: string): Promise<StoredAppointment | null>;
   createHandoff(input: CreateHandoffInput): Promise<StoredHandoff>;
-  acknowledgeHandoff(handoffId: string): Promise<StoredHandoff | null>;
+  acknowledgeHandoff(
+    handoffId: string,
+    options?: { requireWebSession?: boolean },
+  ): Promise<StoredHandoff | null>;
   getSnapshot(sessionId: string): Promise<SessionSnapshot>;
 }

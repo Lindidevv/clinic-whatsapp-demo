@@ -65,11 +65,18 @@ export async function POST(request: NextRequest) {
     }
 
     processed += 1;
-    await sendMetaWhatsAppReply({
-      to: inbound.from,
-      text: turn.reply,
-      quickReplies: turn.quickReplies,
-    });
+    try {
+      const sendRes = await sendMetaWhatsAppReply({
+        to: inbound.from,
+        text: turn.reply,
+        quickReplies: turn.quickReplies,
+      });
+      if (!sendRes.sent && sendRes.skipped && sendRes.skipped !== "meta_credentials_not_configured") {
+        console.warn("[whatsapp-webhook] outbound send skipped:", sendRes.skipped);
+      }
+    } catch (err) {
+      console.warn("[whatsapp-webhook] outbound send failed:", err);
+    }
   }
 
   return NextResponse.json({ ok: true, processed, duplicates });

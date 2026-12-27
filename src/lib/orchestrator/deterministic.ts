@@ -15,38 +15,47 @@ import type {
 import type { OrchestratorOutput } from "./types";
 
 const ALBANIAN_MARKERS =
-  /\b(dua|du|termin|termine|pastrim|dhëmb|dhemb|dhimbje|ënjtje|enjtje|gjak|kontroll|mbushje|zbardhim|çmim|cmim|kushton|orari|ndrysho|ndryshoj|anulo|anuloj|nesër|neser|sot|faleminderit|përshëndetje|pershendetje|emri|recepsion|urgjent|mjek)\b|[ëç]/i;
+  /(?<![\p{L}\p{N}])(dua|du|termin|termine|pastrim|dhëmb|dhemb|dhimb|ënjt|enjt|fryrj|gjak|kontroll|mbushje|zbardhim|çmim|cmim|kushto|orar|ndrysho|ndryshoj|anulo|anuloj|nesër|neser|sot|faleminderit|përshëndetje|pershendetje|emri|recepsion|urgjent|emergjenc|mjek|shërbim|sherbim|adres|konsult)/iu;
 
 const ENGLISH_MARKERS =
-  /\b(book|booking|appointment|cleaning|checkup|filling|whitening|implant|price|prices|cost|hours|open|reschedule|cancel|tomorrow|today|severe|toothache|pain|swelling|bleeding|urgent|emergency|receptionist|human|hello|hi|please|want|need|what|when|my name)\b/i;
+  /(?<![\p{L}\p{N}])(book|booking|appointment|cleaning|checkup|filling|whitening|implant|price|prices|pricing|cost|hours|open|reschedule|cancel|tomorrow|today|severe|toothache|pain|swoll|swell|bleed|urgent|emergenc|infect|abscess|hurt|receptionist|human|hello|hi|please|want|need|what|when|my\s+name|no\s+thanks|never\s+mind)/iu;
 
 const URGENT_SYMPTOM_REGEX =
-  /\b(dhimbje|ënjtje|enjtje|gjak|gjakderdhje|urgjent|emergjenc|absces|thyer|toothache|severe\s+pain|pain|swelling|bleeding|urgent|emergency|abscess|broken\s+tooth|knocked\s+out)\b/i;
+  /(?<![\p{L}\p{N}])(dhimb|dhemb|ënjt|enjt|fryrj|gjak|urgjent|emergjenc|absces|infeksion|qelb|temperatur|thyer|toothache|pain|swoll|swell|bleed|urgent|emergenc|abscess|infect|hurt|broken\s+tooth|knocked\s+out)/iu;
 
 const HUMAN_HANDOFF_REGEX =
-  /\b(recepsion|recepsionist|njeri|operator|fol\s+me|flas\s+me|receptionist|speak\s+to\s+(a\s+)?(human|person|staff|doctor)|real\s+person)\b/i;
+  /(?<![\p{L}\p{N}])(recepsion|njeri|operator|fol\s+me|flas\s+me|receptionist|speak\s+to\s+(?:a\s+)?(?:human|person|staff|doctor)|real\s+person)/iu;
 
 const FAQ_REGEX =
-  /\b(çmim|cmim|kushton|sa\s+është|sa\s+eshte|orari|kur\s+jeni|adres|ku\s+gjendeni|shërbim|sherbim|price|prices|pricing|cost|how\s+much|hours|schedule|address|location|where\s+are\s+you|services)\b/i;
+  /(?<![\p{L}\p{N}])(çmim|cmim|kushto|sa\s+është|sa\s+eshte|orar|kur\s+jeni|adres|ku\s+gjend|shërbim|sherbim|price|pricing|cost|how\s+much|hours|schedule|address|location|where\s+are\s+you|services)/iu;
 
-const CANCEL_REGEX = /\b(anulo|anuloj|fshij|cancel|cancellation)\b/i;
+const CANCEL_REGEX = /(?<![\p{L}\p{N}])(anulo|fshij|cancel)/iu;
 const RESCHEDULE_REGEX =
-  /\b(ndrysho|ndryshoj|shtyj|ndërro|nderro|reschedule|move\s+(my\s+)?appointment|change\s+(my\s+)?(time|appointment|slot))\b/i;
+  /(?<![\p{L}\p{N}])(ndrysho|shtyj|ndërro|nderro|reschedule|move\s+(?:my\s+)?appointment|change\s+(?:my\s+)?(?:time|appointment|slot))/iu;
 const BOOK_REGEX =
-  /\b(rezervo|rezervim|termin|cakto|dua\s+të|dua\s+nje|dua\s+një|book|schedule|appointment|visit)\b/i;
+  /(?<![\p{L}\p{N}])(rezervo|rezervim|termin|cakto|dua\s+të|dua\s+nje|dua\s+një|book|booking|schedule|appointment|visit)/iu;
+
+const DECLINE_OR_FILLER_REGEX =
+  /^(?:no|no\s+thanks|nope|never\s*mind|skip|stop|cancel|ok|okay|jo|jo\s+faleminderit|hiç|hic|asgjë|asgje|faleminderit|thanks|thank\s+you|hello|hi|hey|përshëndetje|pershendetje|tung|bye)$/iu;
+
+const NON_NAME_WORDS_REGEX =
+  /(?<![\p{L}\p{N}])(book|booking|cleaning|checkup|filling|whitening|implant|tomorrow|today|appointment|pastrim|termin|nesër|neser|sot|rezervo|kontroll|mbushje|zbardhim|thanks|never|mind|skip|cancel|hello|pershendetje)/iu;
 
 export function detectLanguage(
   text: string,
   currentLang: Lang,
   preferredLang?: Lang,
 ): Lang {
-  const hasSq = ALBANIAN_MARKERS.test(text);
+  const hasSq = ALBANIAN_MARKERS.test(text) || /[ëç]/i.test(text);
   const hasEn = ENGLISH_MARKERS.test(text);
   if (hasSq && !hasEn) return "sq";
   if (hasEn && !hasSq) return "en";
   if (hasSq && hasEn) {
-    // Prefer Albanian if diacritics or strong Albanian verbs exist
-    return /[ëç]|\b(dua|dhimbje|termin|pastrim|ndrysho|anulo|orari)\b/i.test(text) ? "sq" : "en";
+    return /[ëç]|(?<![\p{L}\p{N}])(dua|dhimb|dhemb|ënjt|gjak|termin|pastrim|ndrysho|anulo|orar|çmim)/iu.test(
+      text,
+    )
+      ? "sq"
+      : "en";
   }
   return preferredLang ?? currentLang;
 }
@@ -55,10 +64,14 @@ export function isUrgentSymptomText(text: string): boolean {
   return URGENT_SYMPTOM_REGEX.test(text);
 }
 
-function formatSlotButtonTitle(dateKey: string, timeSlot: string, upcomingDates: string[], lang: Lang): string {
+function formatSlotButtonTitle(
+  dateKey: string,
+  timeSlot: string,
+  upcomingDates: string[],
+  lang: Lang,
+): string {
   const idx = upcomingDates.indexOf(dateKey);
   if (idx === 0) return `${lang === "sq" ? "Dita 1" : "Next"} · ${timeSlot}`;
-  if (idx === 1) return `${dateKey.slice(5)} · ${timeSlot}`;
   return `${dateKey.slice(5)} · ${timeSlot}`;
 }
 
@@ -79,10 +92,10 @@ function extractDateKey(text: string, upcomingDates: string[]): string | undefin
   if (isoMatch) return isoMatch[1];
 
   const lower = text.toLowerCase();
-  if (/\b(nesër|neser|tomorrow)\b/.test(lower)) {
+  if (/(?<![\p{L}\p{N}])(nesër|neser|tomorrow)(?![\p{L}\p{N}])/iu.test(lower)) {
     return upcomingDates[1] ?? upcomingDates[0];
   }
-  if (/\b(sot|today)\b/.test(lower)) {
+  if (/(?<![\p{L}\p{N}])(sot|today)(?![\p{L}\p{N}])/iu.test(lower)) {
     return upcomingDates[0];
   }
   return undefined;
@@ -98,33 +111,47 @@ function extractTimeSlot(text: string): string | undefined {
 
 function extractInlineName(text: string): string | undefined {
   const match = text.match(
-    /(?:emri\s+im\s+(?:është|eshte)|quhem|my\s+name\s+is|i\s+am|name\s*:)\s+([A-ZËÇ][a-zëç]+(?:\s+[A-ZËÇ][a-zëç]+){0,2})/i,
+    /(?:emri\s+im\s+(?:është|eshte)|quhem|my\s+name\s+is|name\s*:)\s+([\p{L}]+(?:\s+[\p{L}]+){0,2})/iu,
   );
-  if (match?.[1]) {
-    return match[1].trim();
+  const candidate = match?.[1]?.trim();
+  if (!candidate) return undefined;
+  if (NON_NAME_WORDS_REGEX.test(candidate) || DECLINE_OR_FILLER_REGEX.test(candidate)) {
+    return undefined;
   }
-  return undefined;
+  return candidate;
 }
 
 function looksLikePlainName(text: string): boolean {
   const cleaned = text.trim();
   if (cleaned.length < 2 || cleaned.length > 48) return false;
   if (/\d/.test(cleaned)) return false;
-  if (FAQ_REGEX.test(cleaned) || CANCEL_REGEX.test(cleaned) || RESCHEDULE_REGEX.test(cleaned)) {
+  if (
+    DECLINE_OR_FILLER_REGEX.test(cleaned) ||
+    NON_NAME_WORDS_REGEX.test(cleaned) ||
+    FAQ_REGEX.test(cleaned) ||
+    CANCEL_REGEX.test(cleaned) ||
+    RESCHEDULE_REGEX.test(cleaned)
+  ) {
     return false;
   }
   const words = cleaned.split(/\s+/);
-  return words.length >= 1 && words.length <= 4 && /^[A-Za-zËëÇç'\-\s]+$/.test(cleaned);
+  return words.length >= 1 && words.length <= 4 && /^[\p{L}'\-\s]+$/u.test(cleaned);
 }
 
 function matchServiceFromText(clinic: ClinicConfig, text: string): ClinicService | null {
   const lower = text.toLowerCase();
+  let bestService: ClinicService | null = null;
+  let bestLen = 0;
+
   for (const service of clinic.services) {
-    if (service.keywords.some((kw) => lower.includes(kw))) {
-      return service;
+    for (const kw of service.keywords) {
+      if (lower.includes(kw) && kw.length > bestLen) {
+        bestLen = kw.length;
+        bestService = service;
+      }
     }
   }
-  return null;
+  return bestService;
 }
 
 function defaultActionQuickReplies(lang: Lang): QuickReply[] {
@@ -156,7 +183,7 @@ export async function runDeterministicTurn(params: {
   const trace: PipelineStep[] = [
     {
       stage: "received",
-      label: lang === "sq" ? "WhatsApp In" : "WhatsApp In",
+      label: "WhatsApp In",
       detail: userText.slice(0, 48),
       ms: 14,
     },
@@ -261,7 +288,28 @@ export async function runDeterministicTurn(params: {
     };
   }
 
-  // 3. FAQ: PRICES, SERVICES, HOURS, ADDRESS (unless explicitly supplying a slot/name mid-booking)
+  // Handle polite decline while waiting for name/slot so we never book under "no thanks"
+  if (pending && DECLINE_OR_FILLER_REGEX.test(userText.trim())) {
+    await store.updateSession(snapshot.session.id, { pendingIntent: null, lang });
+    trace.push({ stage: "intent", label: "AI Intent", detail: "booking_paused", ms: 32 });
+    trace.push({ stage: "tool_exec", label: "clear_pending", detail: "No slot locked", ms: 60 });
+    trace.push({ stage: "calendar_sync", label: "Standby", detail: "Calendar unchanged", ms: 85 });
+
+    const reply =
+      lang === "sq"
+        ? "Në rregull, nuk u rezervua asnjë termin. Shkruani kurdo që dëshironi të caktoni ose të shihni oraret."
+        : "No problem — nothing was booked. Message anytime if you would like to check open slots later.";
+
+    return {
+      reply,
+      lang,
+      quickReplies: defaultActionQuickReplies(lang),
+      pipelineTrace: trace,
+      engineUsed: "deterministic",
+    };
+  }
+
+  // 3. FAQ: PRICES, SERVICES, HOURS, ADDRESS
   const explicitTime = extractTimeSlot(userText);
   const explicitDate = extractDateKey(userText, upcomingDates);
   if (FAQ_REGEX.test(userText) && !explicitTime && !RESCHEDULE_REGEX.test(userText)) {
@@ -358,7 +406,9 @@ export async function runDeterministicTurn(params: {
         };
       }
 
-      const alternatives = moved.alternatives ?? (await tools.getAvailableSlots(targetDate, 3)).slots;
+      const alternatives =
+        moved.alternatives ??
+        (await tools.getAvailableSlots(targetDate, 3, { nearTimeSlot: explicitTime })).slots;
       await store.updateSession(snapshot.session.id, {
         lang,
         pendingIntent: { action: "reschedule", awaitField: "slot" },
@@ -388,7 +438,6 @@ export async function runDeterministicTurn(params: {
       };
     }
 
-    // Ask for the new slot
     const avail = await tools.getAvailableSlots(explicitDate, 4);
     await store.updateSession(snapshot.session.id, {
       lang,
@@ -426,10 +475,7 @@ export async function runDeterministicTurn(params: {
   const inlineName = extractInlineName(userText);
 
   const isContinuingBooking = pending?.action === "book";
-  const isNewBooking =
-    Boolean(matchedService) ||
-    BOOK_REGEX.test(userText) ||
-    Boolean(explicitTime);
+  const isNewBooking = Boolean(matchedService) || BOOK_REGEX.test(userText) || Boolean(explicitTime);
 
   if (isContinuingBooking || isNewBooking) {
     trace.push({ stage: "intent", label: "AI Intent", detail: "book_appointment", ms: 39 });
@@ -444,11 +490,13 @@ export async function runDeterministicTurn(params: {
         ? userText.trim()
         : snapshot.session.patientName ?? undefined);
 
-    // If user gave a timeSlot (either now or previously), verify availability before asking for name!
     if (timeSlot) {
-      const slotFree = await tools.isSlotFree(dateKey, timeSlot);
+      const slotFree = await tools.isSlotFree(dateKey, timeSlot, service.durationMin);
       if (!slotFree) {
-        const alt = await tools.getAvailableSlots(dateKey, 4);
+        const alt = await tools.getAvailableSlots(dateKey, 4, {
+          durationMin: service.durationMin,
+          nearTimeSlot: timeSlot,
+        });
         await store.updateSession(snapshot.session.id, {
           lang,
           pendingIntent: {
@@ -485,7 +533,6 @@ export async function runDeterministicTurn(params: {
         };
       }
 
-      // Slot is open — if we have patient name, lock the booking now!
       if (resolvedName) {
         const booked = await tools.bookAppointment({
           serviceId: service.id,
@@ -539,9 +586,31 @@ export async function runDeterministicTurn(params: {
             engineUsed: "deterministic",
           };
         }
+
+        // Lost race between isSlotFree and createAppointment
+        const alt =
+          booked.alternatives ??
+          (await tools.getAvailableSlots(dateKey, 4, {
+            durationMin: service.durationMin,
+            nearTimeSlot: timeSlot,
+          })).slots;
+        await store.updateSession(snapshot.session.id, {
+          lang,
+          pendingIntent: { action: "book", serviceId: service.id, dateKey, awaitField: "slot" },
+        });
+        const conflictReply =
+          lang === "sq"
+            ? `Orari ${timeSlot} më ${dateKey} sapo u zu. Zgjidhni një nga këto orare të lira:`
+            : `The ${timeSlot} slot on ${dateKey} was just taken. Pick one of these open times:`;
+        return {
+          reply: conflictReply,
+          lang,
+          quickReplies: slotsToQuickReplies(alt, upcomingDates, lang),
+          pipelineTrace: trace,
+          engineUsed: "deterministic",
+        };
       }
 
-      // Slot is free, now ask for the patient's full name
       await store.updateSession(snapshot.session.id, {
         lang,
         pendingIntent: {
@@ -582,8 +651,9 @@ export async function runDeterministicTurn(params: {
       };
     }
 
-    // No time slot yet -> fetch available slots and offer quick replies
-    const avail = await tools.getAvailableSlots(explicitDate, 4);
+    const avail = await tools.getAvailableSlots(explicitDate, 4, {
+      durationMin: service.durationMin,
+    });
     await store.updateSession(snapshot.session.id, {
       lang,
       pendingIntent: {

@@ -1,4 +1,4 @@
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import type { Lang } from "@/config/clinics";
 import { buildSeedData } from "./seed";
 import type {
@@ -146,6 +146,33 @@ function mapHandoff(row: {
   };
 }
 
+function toMinutes(timeSlot: string): number {
+  const [h, m] = timeSlot.split(":").map(Number);
+  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+}
+
+function slotsOverlap(
+  aTime: string,
+  aDurationMin: number,
+  bTime: string,
+  bDurationMin: number,
+): boolean {
+  const aStart = toMinutes(aTime);
+  const aEnd = aStart + Math.max(1, aDurationMin);
+  const bStart = toMinutes(bTime);
+  const bEnd = bStart + Math.max(1, bDurationMin);
+  return aStart < bEnd && bStart < aEnd;
+}
+
+function isPrismaCode(err: unknown, code: string): boolean {
+  return Boolean(
+    err &&
+      typeof err === "object" &&
+      "code" in err &&
+      (err as { code?: string }).code === code,
+  );
+}
+
 export class PrismaClinicStore implements ClinicStore {
   private readonly prisma = getPrismaClient();
 
@@ -279,6 +306,20 @@ export class PrismaClinicStore implements ClinicStore {
     return Boolean(found);
   }
 
+  async claimAndAppendInboundMessage(
+    input: AppendMessageInput,
+  ): Promise<{ duplicate: true } | { duplicate: false; message: StoredMessage }> {
+    try {
+      const message = await this.appendMessage(input);
+      return { duplicate: false, message };
+    } catch (err) {
+      if (input.externalMessageId && isPrismaCode(err, "P2002")) {
+        return { duplicate: true };
+      }
+      throw err;
+    }
+  }
+
   async appendMessage(input: AppendMessageInput): Promise<StoredMessage> {
     const created = await this.prisma.message.create({
       data: {
@@ -305,39 +346,58 @@ export class PrismaClinicStore implements ClinicStore {
   async createAppointment(
     input: CreateAppointmentInput,
   ): Promise<{ ok: true; appointment: StoredAppointment } | { ok: false; reason: "slot_taken" }> {
-    return this.prisma.$transaction(async (tx) => {
-      const conflict = await tx.appointment.findFirst({
-        where: {
-          sessionId: input.sessionId,
-          dateKey: input.dateKey,
-          timeSlot: input.timeSlot,
-          status: { not: "cancelled" },
-        },
-        select: { id: true },
-      });
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(
+          async (tx) => {
+            const existing = await tx.appointment.findMany({
+              where: {
+                sessionId: input.sessionId,
+                dateKey: input.dateKey,
+                status: { not: "cancelled" },
+              },
+              select: { timeSlot: true, durationMin: true },
+            });
 
-      if (conflict) {
-        return { ok: false as const, reason: "slot_taken" as const };
+            const conflict = existing.some((apt) =>
+              slotsOverlap(apt.timeSlot, apt.durationMin, input.timeSlot, input.durationMin),
+            );
+
+            if (conflict) {
+              return { ok: false as const, reason: "slot_taken" as const };
+            }
+
+            const created = await tx.appointment.create({
+              data: {
+                sessionId: input.sessionId,
+                clinicSlug: input.clinicSlug,
+                patientName: input.patientName,
+                patientPhone: input.patientPhone,
+                serviceId: input.serviceId,
+                serviceLabel: input.serviceLabel,
+                doctorName: input.doctorName,
+                dateKey: input.dateKey,
+                timeSlot: input.timeSlot,
+                durationMin: input.durationMin,
+                status: "confirmed",
+                notes: input.notes ?? null,
+              },
+            });
+            return { ok: true as const, appointment: mapAppointment(created) };
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        );
+      } catch (err) {
+        if (isPrismaCode(err, "P2034") && attempt < 2) {
+          continue;
+        }
+        if (isPrismaCode(err, "P2002")) {
+          return { ok: false, reason: "slot_taken" };
+        }
+        throw err;
       }
-
-      const created = await tx.appointment.create({
-        data: {
-          sessionId: input.sessionId,
-          clinicSlug: input.clinicSlug,
-          patientName: input.patientName,
-          patientPhone: input.patientPhone,
-          serviceId: input.serviceId,
-          serviceLabel: input.serviceLabel,
-          doctorName: input.doctorName,
-          dateKey: input.dateKey,
-          timeSlot: input.timeSlot,
-          durationMin: input.durationMin,
-          status: "confirmed",
-          notes: input.notes ?? null,
-        },
-      });
-      return { ok: true as const, appointment: mapAppointment(created) };
-    });
+    }
+    return { ok: false, reason: "slot_taken" };
   }
 
   async rescheduleAppointment(
@@ -345,41 +405,57 @@ export class PrismaClinicStore implements ClinicStore {
   ): Promise<
     { ok: true; appointment: StoredAppointment } | { ok: false; reason: "not_found" | "slot_taken" }
   > {
-    return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.appointment.findMany({
-        where: { sessionId: input.sessionId, status: { not: "cancelled" } },
-        orderBy: { createdAt: "asc" },
-      });
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(
+          async (tx) => {
+            const rows = await tx.appointment.findMany({
+              where: { sessionId: input.sessionId, status: { not: "cancelled" } },
+              orderBy: { createdAt: "asc" },
+            });
 
-      const target = input.appointmentId
-        ? rows.find((r) => r.id === input.appointmentId)
-        : [...rows].reverse().find((r) => r.notes !== "Seeded demo booking") ??
-          [...rows].reverse()[0];
+            const target = input.appointmentId
+              ? rows.find((r) => r.id === input.appointmentId)
+              : [...rows].reverse().find((r) => r.notes !== "Seeded demo booking") ??
+                [...rows].reverse()[0];
 
-      if (!target) {
-        return { ok: false as const, reason: "not_found" as const };
+            if (!target) {
+              return { ok: false as const, reason: "not_found" as const };
+            }
+
+            const conflict = rows.some(
+              (r) =>
+                r.id !== target.id &&
+                r.dateKey === input.newDateKey &&
+                slotsOverlap(r.timeSlot, r.durationMin, input.newTimeSlot, target.durationMin),
+            );
+            if (conflict) {
+              return { ok: false as const, reason: "slot_taken" as const };
+            }
+
+            const updated = await tx.appointment.update({
+              where: { id: target.id },
+              data: {
+                dateKey: input.newDateKey,
+                timeSlot: input.newTimeSlot,
+                status: "rescheduled",
+              },
+            });
+            return { ok: true as const, appointment: mapAppointment(updated) };
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        );
+      } catch (err) {
+        if (isPrismaCode(err, "P2034") && attempt < 2) {
+          continue;
+        }
+        if (isPrismaCode(err, "P2002")) {
+          return { ok: false, reason: "slot_taken" };
+        }
+        throw err;
       }
-
-      const conflict = rows.some(
-        (r) =>
-          r.id !== target.id &&
-          r.dateKey === input.newDateKey &&
-          r.timeSlot === input.newTimeSlot,
-      );
-      if (conflict) {
-        return { ok: false as const, reason: "slot_taken" as const };
-      }
-
-      const updated = await tx.appointment.update({
-        where: { id: target.id },
-        data: {
-          dateKey: input.newDateKey,
-          timeSlot: input.newTimeSlot,
-          status: "rescheduled",
-        },
-      });
-      return { ok: true as const, appointment: mapAppointment(updated) };
-    });
+    }
+    return { ok: false, reason: "slot_taken" };
   }
 
   async cancelAppointment(
@@ -422,12 +498,18 @@ export class PrismaClinicStore implements ClinicStore {
     return mapHandoff(created);
   }
 
-  async acknowledgeHandoff(handoffId: string): Promise<StoredHandoff | null> {
+  async acknowledgeHandoff(
+    handoffId: string,
+    options?: { requireWebSession?: boolean },
+  ): Promise<StoredHandoff | null> {
     const existing = await this.prisma.handoffAlert.findUnique({
       where: { id: handoffId },
-      select: { id: true },
+      select: { id: true, session: { select: { sessionKey: true } } },
     });
     if (!existing) {
+      return null;
+    }
+    if (options?.requireWebSession && !existing.session.sessionKey.startsWith("web:")) {
       return null;
     }
     const updated = await this.prisma.handoffAlert.update({
