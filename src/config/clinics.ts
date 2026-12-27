@@ -49,12 +49,12 @@ export const CLINICS: Record<string, ClinicConfig> = {
       en: "Mon–Fri 09:00–19:00 · Sat 09:00–14:00 · Sun closed",
     },
     welcomeMessage: {
-      sq: "Mirësevini në EDS Dental Clinic. Jam asistenti juaj 24/7 në WhatsApp — mund të rezervoni, ndryshoni ose anuloni termin, ose të pyesni për çmimet dhe orarin. Si mund t'ju ndihmoj sot?",
-      en: "Welcome to EDS Dental Clinic. I am your 24/7 WhatsApp assistant — I can book, reschedule, or cancel appointments, or share sample prices and clinic hours. How can I help today?",
+      sq: "Mirësevini në EDS Dental Clinic. Jam asistenti juaj 24/7 në WhatsApp. Mund të rezervoni, ndryshoni ose anuloni termin, ose të pyesni për çmimet dhe orarin. Si mund t'ju ndihmoj sot?",
+      en: "Welcome to EDS Dental Clinic. I am your 24/7 WhatsApp assistant. I can book, reschedule, or cancel appointments, or share sample prices and clinic hours. How can I help today?",
     },
     demoDisclaimer: {
-      sq: "Orari dhe çmimet janë shembuj demonstrues — personalizohen për klinikën tuaj brenda 15 minutash.",
-      en: "Sample demo schedule & prices — customizable to your clinic in 15 minutes.",
+      sq: "Orari dhe çmimet janë shembuj demonstrues, personalizohen për klinikën tuaj brenda 15 minutash.",
+      en: "Sample demo schedule & prices, customizable to your clinic in 15 minutes.",
     },
     services: [
       {
@@ -180,8 +180,8 @@ export const CLINICS: Record<string, ClinicConfig> = {
       en: "Hello from Vita Smile Dental Studio. You can book your visit right here on WhatsApp in seconds or ask about our services.",
     },
     demoDisclaimer: {
-      sq: "Shembull i konfigurimit për një klinikë të dytë — orari dhe çmimet përshtaten sipas klinikës.",
-      en: "Second clinic preset — schedule & pricing adapt to each clinic in minutes.",
+      sq: "Shembull i konfigurimit për një klinikë të dytë, orari dhe çmimet përshtaten sipas klinikës.",
+      en: "Second clinic preset, schedule & pricing adapt to each clinic in minutes.",
     },
     services: [
       {

@@ -17,9 +17,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "EDS Dental Clinic — 24/7 WhatsApp Booking Live Demo",
+  title: "EDS Dental Clinic | 24/7 WhatsApp Booking Live Demo",
   description:
-    "Interactive 2-minute WhatsApp booking demo for dental clinics. Watch patient messages lock live onto the reception calendar with bilingual Albanian/English responses.",
+    "Interactive 2-minute WhatsApp booking demo for dental clinics. Watch patient messages lock live onto the reception calendar in Albanian or English.",
 };
 
 export default function RootLayout({
@@ -29,7 +29,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="sq" className={`${plusJakarta.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen bg-[#090E0D] text-[#F6F4EE] antialiased selection:bg-emerald-500/30 selection:text-[#F6F4EE]">
+      <body className="min-h-screen bg-[#070C0B] text-[#F6F4EE] antialiased selection:bg-emerald-500/30 selection:text-[#F6F4EE]">
         {children}
       </body>
     </html>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CheckCheck, Lock, SendHorizontal, ShieldCheck } from "lucide-react";
+import { CheckCheck, Lock, SendHorizontal, ShieldCheck, Smartphone } from "lucide-react";
 import { AnimatePresence, motion, useMotionValue, useSpring } from "motion/react";
 import type { ClinicConfig, Lang } from "@/config/clinics";
 import type { QuickReply, StoredMessage } from "@/lib/store/types";
@@ -32,11 +32,16 @@ export function WhatsAppPhone({
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [canTilt, setCanTilt] = useState(false);
+  const [glarePos, setGlarePos] = useState<{ x: number; y: number; active: boolean }>({
+    x: 50,
+    y: 20,
+    active: false,
+  });
 
   const rotateXRaw = useMotionValue(0);
   const rotateYRaw = useMotionValue(0);
-  const rotateX = useSpring(rotateXRaw, { stiffness: 180, damping: 24 });
-  const rotateY = useSpring(rotateYRaw, { stiffness: 180, damping: 24 });
+  const rotateX = useSpring(rotateXRaw, { stiffness: 170, damping: 24 });
+  const rotateY = useSpring(rotateYRaw, { stiffness: 170, damping: 24 });
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -53,15 +58,19 @@ export function WhatsAppPhone({
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!canTilt) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const relX = (e.clientX - rect.left) / rect.width - 0.5;
-    const relY = (e.clientY - rect.top) / rect.height - 0.5;
-    rotateXRaw.set(-relY * 5.5);
-    rotateYRaw.set(relX * 5.5);
+    const px = ((e.clientX - rect.left) / rect.width) * 100;
+    const py = ((e.clientY - rect.top) / rect.height) * 100;
+    const relX = px / 100 - 0.5;
+    const relY = py / 100 - 0.5;
+    rotateXRaw.set(-relY * 5);
+    rotateYRaw.set(relX * 5);
+    setGlarePos({ x: px, y: py, active: true });
   };
 
   const handlePointerLeave = () => {
     rotateXRaw.set(0);
     rotateYRaw.set(0);
+    setGlarePos((prev) => ({ ...prev, active: false }));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -83,24 +92,61 @@ export function WhatsAppPhone({
 
   return (
     <div
-      className="w-full"
-      style={{ perspective: 1200 }}
+      className="flex w-full flex-col items-center"
+      style={{ perspective: 1300 }}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
     >
+      {/* Clear Role Bar above the phone */}
+      <div className="mb-2 flex w-full max-w-[392px] items-center justify-between px-1">
+        <div className="flex items-center gap-2 text-[12px] font-semibold text-[#F6F4EE]">
+          <span className="flex h-5 w-5 items-center justify-center rounded-md border border-emerald-400/35 bg-emerald-500/15 text-emerald-300">
+            <Smartphone className="h-3 w-3" aria-hidden="true" />
+          </span>
+          <span>{lang === "sq" ? "1. Telefoni i pacientit" : "1. Patient's WhatsApp"}</span>
+        </div>
+        <span className="text-[11px] text-[#8FA59D]">
+          {lang === "sq" ? "Shkruaj ose kliko butonat" : "Type or tap quick buttons"}
+        </span>
+      </div>
+
       <motion.div
         style={canTilt ? { rotateX, rotateY, transformStyle: "preserve-3d" } : undefined}
-        className="relative mx-auto flex h-[585px] lg:h-[600px] w-full max-w-[390px] flex-col overflow-hidden rounded-[34px] border border-[#ECF5F1]/14 bg-[#0D1412] p-2.5 shadow-[0_30px_70px_-24px_rgba(0,0,0,0.85)]"
+        className="relative flex h-[565px] lg:h-[572px] w-full max-w-[392px] flex-col overflow-hidden rounded-[38px] border border-[#ECF5F1]/16 bg-[#0B1210] p-2.5 shadow-[0_34px_80px_-24px_rgba(0,0,0,0.9)]"
       >
-        {/* Sculpted inner phone glass frame */}
-        <div className="flex h-full flex-col overflow-hidden rounded-[26px] border border-[#ECF5F1]/10 bg-[#0B141A]">
+        {/* Pointer-reactive ceramic glass specular sheen */}
+        {canTilt ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[38px] transition-opacity duration-300"
+            style={{
+              opacity: glarePos.active ? 1 : 0,
+              background: `radial-gradient(280px circle at ${glarePos.x}% ${glarePos.y}%, rgba(246, 244, 238, 0.11), transparent 65%)`,
+            }}
+          />
+        ) : null}
+
+        {/* Sculpted inner screen */}
+        <div className="relative z-10 flex h-full flex-col overflow-hidden rounded-[29px] border border-[#ECF5F1]/10 bg-[#0B141A]">
+          {/* Phone status bar with Dynamic Island */}
+          <div className="flex items-center justify-between bg-[#101D19] px-5 pt-2 pb-1.5">
+            <span className="font-mono text-[10px] font-medium tabular-nums text-[#C9D6D1]">
+              22:15
+            </span>
+            <span
+              aria-hidden="true"
+              className="h-3.5 w-20 rounded-full bg-[#060A09] ring-1 ring-[#ECF5F1]/8"
+            />
+            <span className="font-mono text-[10px] text-emerald-300">24/7</span>
+          </div>
+
           {/* WhatsApp Business Header */}
-          <div className="flex items-center justify-between border-b border-[#ECF5F1]/8 bg-[#12201C] px-4 py-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-emerald-400/35 bg-emerald-500/15 font-semibold tracking-tight text-emerald-200">
+          <div className="flex items-center justify-between border-b border-[#ECF5F1]/8 bg-[#12201C] px-4 py-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-emerald-400/35 bg-emerald-500/15 text-[13px] font-semibold tracking-tight text-emerald-200">
                 {clinic.shortName.slice(0, 2).toUpperCase()}
                 <span
-                  className="absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 border-[#12201C] bg-emerald-400"
+                  className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#12201C] bg-emerald-400"
                   aria-hidden="true"
                 />
               </div>
@@ -120,25 +166,27 @@ export function WhatsAppPhone({
                       ? "duke shkruar..."
                       : "typing..."
                     : lang === "sq"
-                      ? "online · përgjigjet në ~1s"
-                      : "online · replies in ~1s"}
+                      ? "online, përgjigjet brenda 1 sekonde"
+                      : "online, replies in under 1 second"}
                 </p>
               </div>
             </div>
-            <span className="rounded-full border border-[#ECF5F1]/12 bg-[#0B141A]/70 px-2 py-0.5 font-mono text-[10px] text-[#B7C6C0]">
+            <span className="rounded-full border border-[#ECF5F1]/12 bg-[#0B141A]/75 px-2 py-0.5 font-mono text-[10px] text-[#B6C7C0]">
               WhatsApp
             </span>
           </div>
 
-          {/* Encryption pill */}
+          {/* Subtle After-Hours Context Pill */}
           <div className="wa-chat-surface flex justify-center pt-2.5 pb-1">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D9B97E]/20 bg-[#131E1B]/90 px-2.5 py-0.5 text-[10px] text-[#D9B97E]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D9B97E]/22 bg-[#141E1B]/95 px-2.5 py-0.5 text-[10px] text-[#E6CE9A]">
               <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-              {lang === "sq" ? "Asistent klinik 24/7 · Demo interaktive" : "24/7 Clinic Assistant · Live Sandbox"}
+              {lang === "sq"
+                ? "Përgjigje automatike edhe jashtë orarit"
+                : "Automatic replies even after clinic hours"}
             </span>
           </div>
 
-          {/* Chat messages stream */}
+          {/* Chat Messages Stream */}
           <div
             ref={scrollRef}
             className="wa-chat-surface clinical-scroll flex-1 space-y-2.5 overflow-y-auto px-3 py-2.5"
@@ -157,14 +205,14 @@ export function WhatsAppPhone({
                     key={msg.id}
                     initial={{ opacity: 0, y: 10, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                    transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
                     className={`flex flex-col ${isPatient ? "items-end" : "items-start"}`}
                   >
                     <div
                       className={[
-                        "max-w-[86%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-[1.45] whitespace-pre-line shadow-[0_6px_18px_-10px_rgba(0,0,0,0.6)]",
+                        "max-w-[87%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-[1.48] whitespace-pre-line shadow-[0_8px_20px_-10px_rgba(0,0,0,0.65)]",
                         isPatient
-                          ? "rounded-br-md border border-emerald-400/20 bg-[#0D4A3B] text-[#F6F4EE]"
+                          ? "rounded-br-md border border-emerald-400/25 bg-[#0D4D3D] text-[#F6F4EE]"
                           : "rounded-bl-md border border-[#ECF5F1]/10 bg-[#15221E] text-[#EDF3F0]",
                       ].join(" ")}
                     >
@@ -181,14 +229,14 @@ export function WhatsAppPhone({
                     </div>
 
                     {showQuickReplies ? (
-                      <div className="mt-2 flex flex-wrap gap-1.5 max-w-[92%]">
+                      <div className="mt-2 flex max-w-[94%] flex-wrap gap-1.5">
                         {msg.quickReplies.map((qr) => (
                           <button
                             key={qr.id}
                             type="button"
                             disabled={isSending}
                             onClick={() => handleQuickReplyClick(qr)}
-                            className="cursor-pointer rounded-full border border-emerald-400/35 bg-[#10261F] px-3 py-1.5 text-[12px] font-medium text-emerald-200 transition hover:border-emerald-300/65 hover:bg-emerald-500/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                            className="cursor-pointer rounded-full border border-emerald-400/40 bg-[#102921] px-3 py-1.5 text-[12px] font-medium text-emerald-100 transition duration-200 hover:-translate-y-0.5 hover:border-emerald-300/75 hover:bg-emerald-500/25 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             {qr.title}
                           </button>
@@ -207,9 +255,9 @@ export function WhatsAppPhone({
                 className="flex items-start"
               >
                 <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-[#ECF5F1]/10 bg-[#15221E] px-3.5 py-3">
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-400 [animation-delay:-0.2s]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-400 [animation-delay:-0.1s]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-400" />
+                  <span className="typing-dot h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  <span className="typing-dot h-1.5 w-1.5 rounded-full bg-emerald-400 [animation-delay:160ms]" />
+                  <span className="typing-dot h-1.5 w-1.5 rounded-full bg-emerald-400 [animation-delay:320ms]" />
                 </div>
               </motion.div>
             ) : null}
@@ -231,19 +279,19 @@ export function WhatsAppPhone({
               maxLength={600}
               placeholder={
                 lang === "sq"
-                  ? "Shkruani mesazhin në WhatsApp..."
-                  : "Type a WhatsApp message..."
+                  ? "Shkruani si pacient në WhatsApp..."
+                  : "Type as a patient on WhatsApp..."
               }
               aria-label={
                 lang === "sq" ? "Shkruani mesazhin e pacientit" : "Type patient WhatsApp message"
               }
-              className="flex-1 rounded-full border border-[#ECF5F1]/12 bg-[#0B141A] px-3.5 py-2 text-[13px] text-[#F6F4EE] placeholder:text-[#7E948C] focus:border-emerald-400/50 focus:outline-none"
+              className="flex-1 rounded-full border border-[#ECF5F1]/12 bg-[#0B141A] px-3.5 py-2 text-[13px] text-[#F6F4EE] placeholder:text-[#7F968E] focus:border-emerald-400/55 focus:outline-none"
             />
             <button
               type="submit"
               disabled={isSending || !draft.trim()}
               aria-label={lang === "sq" ? "Dërgo mesazhin" : "Send message"}
-              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-emerald-500 text-[#06130E] transition hover:bg-emerald-400 active:scale-95 disabled:cursor-not-allowed disabled:bg-emerald-500/30 disabled:text-[#849991]"
+              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-emerald-500 text-[#06130E] transition hover:scale-105 hover:bg-emerald-400 active:scale-95 disabled:cursor-not-allowed disabled:bg-emerald-500/30 disabled:text-[#849991]"
             >
               <SendHorizontal className="h-4 w-4" aria-hidden="true" />
             </button>

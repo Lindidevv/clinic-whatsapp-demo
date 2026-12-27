@@ -2,7 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarDays, MessageCircle, Radio } from "lucide-react";
+import {
+  CalendarDays,
+  CheckCircle2,
+  Clock3,
+  MessageCircle,
+  Radio,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import type { ClinicConfig, Lang } from "@/config/clinics";
 import type { PipelineStep, SessionSnapshot } from "@/lib/store/types";
 import type { MetaStatus } from "@/lib/whatsapp/meta";
@@ -76,16 +84,29 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
   const [unreadDeskCount, setUnreadDeskCount] = useState(0);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [isTourRunning, setIsTourRunning] = useState(false);
+  const [tourCaption, setTourCaption] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
-  const tourCancelledRef = useRef(false);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const tourRunIdRef = useRef(0);
   const sessionKeyRef = useRef("");
   const langRef = useRef<Lang>(lang);
   langRef.current = lang;
 
   const stopTour = useCallback(() => {
-    tourCancelledRef.current = true;
+    tourRunIdRef.current += 1;
     setIsTourRunning(false);
+    setTourCaption(null);
+  }, []);
+
+  // Subtle pointer-reactive studio ambient light (no React state re-renders)
+  const handleStagePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse" || !stageRef.current) return;
+    const rect = stageRef.current.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    stageRef.current.style.setProperty("--spot-x", `${x}px`);
+    stageRef.current.style.setProperty("--spot-y", `${y}px`);
   }, []);
 
   const loadSession = useCallback(
@@ -95,19 +116,27 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
         sessionKey: sKey,
         ...(preferredLang ? { lang: preferredLang } : {}),
       });
-      const res = await fetch(`/api/session?${qs.toString()}`, { cache: "no-store" });
-      if (!res.ok) return;
-      const data = (await res.json()) as SessionApiPayload;
-      setClinic(data.clinic);
-      setDates(data.dates);
-      setSlotsByDate(data.slotsByDate);
-      setSelectedDate((prev) => (prev && data.dates.includes(prev) ? prev : data.dates[0] ?? ""));
-      setSnapshot(data.state);
-      setMetaStatus(data.metaStatus);
-      setStorageMode(data.storageMode);
-      setEngineUsed(data.llmMode);
-      if (data.state.session.lang) {
-        setLang(data.state.session.lang);
+      try {
+        const res = await fetch(`/api/session?${qs.toString()}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as SessionApiPayload;
+        setClinic(data.clinic);
+        setDates(data.dates);
+        setSlotsByDate(data.slotsByDate);
+        setSelectedDate((prev) => (prev && data.dates.includes(prev) ? prev : data.dates[0] ?? ""));
+        setSnapshot(data.state);
+        setMetaStatus(data.metaStatus);
+        setStorageMode(data.storageMode);
+        setEngineUsed(data.llmMode);
+        if (data.state.session.lang) {
+          setLang(data.state.session.lang);
+        }
+      } catch {
+        setErrorBanner(
+          preferredLang === "en"
+            ? "Could not load demo session. Refresh the page to try again."
+            : "Nuk u ngarkua sesioni i demos. Rifreskoni faqen për të provuar përsëri.",
+        );
       }
     },
     [],
@@ -118,6 +147,9 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
     sessionKeyRef.current = key;
     setSessionKey(key);
     void loadSession(initialClinic.slug, key, initialClinic.defaultLang);
+    return () => {
+      tourRunIdRef.current += 1;
+    };
   }, [initialClinic.slug, initialClinic.defaultLang, loadSession]);
 
   const sendMessage = useCallback(
@@ -130,11 +162,12 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
       setErrorBanner(null);
       const startedAt = performance.now();
       const previousSnapshot = snapshot;
-      const previousAptIds = new Set((snapshot?.appointments ?? []).map((a) => a.id));
+      const prevAptUpdatedMap = new Map(
+        (snapshot?.appointments ?? []).map((a) => [a.id, `${a.status}:${a.updatedAt}`]),
+      );
       const previousHandoffIds = new Set((snapshot?.handoffs ?? []).map((h) => h.id));
       const optimisticId = `optimistic-${Date.now()}`;
 
-      // Optimistically render patient bubble immediately
       setSnapshot((prev) => {
         if (!prev) return prev;
         return {
@@ -201,19 +234,23 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
         setPulseKey((k) => k + 1);
         setSnapshot(data.state);
 
-        // Highlight newly created or updated appointment and jump calendar to its day
-        const newOrChangedApt =
-          data.state.appointments.find((a) => !previousAptIds.has(a.id)) ??
-          data.state.appointments.find((a) => a.status === "rescheduled");
+        // Highlight only an appointment that was created or modified on THIS turn
+        const changedApt = data.state.appointments.find((a) => {
+          const prevSig = prevAptUpdatedMap.get(a.id);
+          return (
+            a.status !== "cancelled" &&
+            (!prevSig || prevSig !== `${a.status}:${a.updatedAt}`)
+          );
+        });
 
         const newHandoff = data.state.handoffs.find((h) => !previousHandoffIds.has(h.id));
         setIsUrgentPulse(Boolean(newHandoff));
 
-        if (newOrChangedApt) {
-          setSelectedDate(newOrChangedApt.dateKey);
-          setHighlightedAptId(newOrChangedApt.id);
+        if (changedApt) {
+          setSelectedDate(changedApt.dateKey);
+          setHighlightedAptId(changedApt.id);
           setUnreadDeskCount((n) => n + 1);
-          window.setTimeout(() => setHighlightedAptId(null), 3500);
+          window.setTimeout(() => setHighlightedAptId(null), 4000);
         } else if (newHandoff) {
           setUnreadDeskCount((n) => n + 1);
         }
@@ -257,6 +294,7 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
       setIsUrgentPulse(false);
       setHighlightedAptId(null);
       setUnreadDeskCount(0);
+      setErrorBanner(null);
     },
     [clinic.slug, stopTour],
   );
@@ -265,7 +303,6 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
     if (nextLang === lang) return;
     setLang(nextLang);
     langRef.current = nextLang;
-    // If conversation is still only the initial welcome message, refresh welcome in the new language
     if ((snapshot?.messages.length ?? 0) <= 1) {
       await handleReset(nextLang);
     }
@@ -293,43 +330,73 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
       return;
     }
 
-    tourCancelledRef.current = false;
+    const myRunId = tourRunIdRef.current + 1;
+    tourRunIdRef.current = myRunId;
     setIsTourRunning(true);
 
+    const isStillActive = () => tourRunIdRef.current === myRunId;
     const wait = (ms: number) =>
       new Promise<boolean>((resolve) => {
-        window.setTimeout(() => resolve(!tourCancelledRef.current), ms);
+        window.setTimeout(() => resolve(isStillActive()), ms);
       });
 
     const activeLang = langRef.current;
+    setTourCaption(
+      activeLang === "sq"
+        ? "Hapi 1/3: Pacienti shkruan në WhatsApp në mbrëmje për pastrim dhëmbësh..."
+        : "Step 1/3: Patient texts on WhatsApp after hours asking for teeth cleaning...",
+    );
+
     const step1Msg =
       activeLang === "sq"
         ? "Dua termin për pastrim dhëmbësh"
         : "I want to book teeth cleaning";
 
     const s1 = await sendMessage(step1Msg, false);
-    if (!s1 || tourCancelledRef.current) {
+    if (!s1 || !isStillActive()) {
       setIsTourRunning(false);
+      setTourCaption(null);
       return;
     }
     if (!(await wait(1400))) return;
 
     const latestAssistant = [...s1.messages].reverse().find((m) => m.role === "assistant");
     const firstSlotPayload = latestAssistant?.quickReplies[0]?.payload;
-    if (!firstSlotPayload || tourCancelledRef.current) {
+    if (!firstSlotPayload || !isStillActive()) {
       setIsTourRunning(false);
+      setTourCaption(null);
       return;
     }
 
+    setTourCaption(
+      activeLang === "sq"
+        ? "Hapi 2/3: Asistenti kontrollon oraret e lira dhe pacienti zgjedh orën..."
+        : "Step 2/3: Assistant checks live chair availability and patient picks a slot...",
+    );
+
     const s2 = await sendMessage(firstSlotPayload, false);
-    if (!s2 || tourCancelledRef.current) {
+    if (!s2 || !isStillActive()) {
       setIsTourRunning(false);
+      setTourCaption(null);
       return;
     }
     if (!(await wait(1400))) return;
 
+    setTourCaption(
+      activeLang === "sq"
+        ? "Hapi 3/3: Pacienti jep emrin dhe termini bllokohet direkt në kalendarin e klinikës!"
+        : "Step 3/3: Patient confirms name and the booking locks live onto the clinic desk!",
+    );
+
     await sendMessage(activeLang === "sq" ? "Lindi Sylqa" : "Elena Krasniqi", false);
-    setIsTourRunning(false);
+    if (isStillActive()) {
+      setIsTourRunning(false);
+      window.setTimeout(() => {
+        if (tourRunIdRef.current === myRunId) {
+          setTourCaption(null);
+        }
+      }, 3200);
+    }
   };
 
   const handleQuickBookSlot = (dateKey: string, timeSlot: string) => {
@@ -343,31 +410,49 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
   };
 
   const openHandoffsCount = (snapshot?.handoffs ?? []).filter((h) => h.status === "open").length;
+  const mobileBadgeTotal = unreadDeskCount + openHandoffsCount;
+  const busyDateKey = dates[0] ?? "2026-12-28";
 
   return (
-    <div className="stage-backdrop min-h-screen w-full">
-      <div className="mx-auto flex min-h-screen max-w-[1440px] flex-col px-4 py-4 sm:px-6 lg:px-8">
-        {/* Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 pb-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-400/35 bg-emerald-500/15 font-semibold tracking-tight text-emerald-200">
-                {clinic.shortName.slice(0, 2).toUpperCase()}
-              </span>
-              <div>
-                <h1 className="text-[20px] font-semibold tracking-[-0.03em] text-[#F6F4EE] sm:text-[22px]">
-                  {clinic.name}
-                </h1>
-                <p className="text-[12px] text-[#9BB0A8]">
-                  {lang === "sq"
-                    ? "Demo live 2-minutëshe · WhatsApp në kalendarin e klinikës"
-                    : "2-minute live demo · WhatsApp messages straight to the clinic desk"}
-                </p>
-              </div>
-            </div>
+    <div
+      ref={stageRef}
+      onPointerMove={handleStagePointerMove}
+      className="stage-backdrop relative min-h-screen w-full"
+    >
+      {/* Interactive pointer-reactive studio spotlight (CSS variable driven, zero rerenders) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 hidden lg:block"
+        style={{
+          background:
+            "radial-gradient(620px circle at var(--spot-x, 50%) var(--spot-y, 24%), rgba(16, 185, 129, 0.065), transparent 65%)",
+        }}
+      />
 
+      <div className="relative z-10 mx-auto flex min-h-screen max-w-[1440px] flex-col px-4 py-3.5 sm:px-6 lg:px-8">
+        {/* Compact Editorial Top Bar + 3-Second Clear Value Headline */}
+        <header className="flex flex-wrap items-center justify-between gap-3 pb-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-400/40 bg-emerald-500/15 font-semibold tracking-tight text-emerald-200">
+              {clinic.shortName.slice(0, 2).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-[20px] leading-[1.12] font-semibold tracking-[-0.03em] text-[#F6F4EE] sm:text-[24px]">
+                {lang === "sq"
+                  ? `${clinic.name}: WhatsApp në kalendarin e klinikës`
+                  : `${clinic.name}: WhatsApp straight to your clinic desk`}
+              </h1>
+              <p className="mt-0.5 text-[12px] text-[#9EB3AB] sm:text-[13px]">
+                {lang === "sq"
+                  ? "Pacienti shkruan majtas, asistenti 24/7 bllokon terminin djathtas pa dublime."
+                  : "Patient texts on the left, the 24/7 assistant locks the confirmed slot on the right."}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             {/* Multi-clinic preset switcher */}
-            <div className="flex items-center rounded-xl border border-[#ECF5F1]/10 bg-[#111917] p-1">
+            <div className="flex items-center rounded-xl border border-[#ECF5F1]/10 bg-[#0F1715] p-1">
               {clinics.map((c) => {
                 const active = c.slug === clinic.slug;
                 return (
@@ -380,7 +465,7 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
                     className={[
                       "cursor-pointer rounded-lg px-2.5 py-1 text-[12px] font-medium transition",
                       active
-                        ? "bg-emerald-500/18 text-emerald-100"
+                        ? "bg-emerald-500/20 text-emerald-100"
                         : "text-[#8FA59D] hover:text-[#E6EEEB]",
                     ].join(" ")}
                   >
@@ -389,12 +474,10 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
                 );
               })}
             </div>
-          </div>
 
-          <div className="flex items-center gap-2">
             {/* Language Switcher SQ | EN */}
             <div
-              className="flex items-center rounded-xl border border-[#ECF5F1]/10 bg-[#111917] p-1"
+              className="flex items-center rounded-xl border border-[#ECF5F1]/10 bg-[#0F1715] p-1"
               role="group"
               aria-label="Language switch"
             >
@@ -406,7 +489,7 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
                   className={[
                     "cursor-pointer rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold uppercase transition",
                     lang === code
-                      ? "bg-[#F6F4EE] text-[#090E0D]"
+                      ? "bg-[#F6F4EE] text-[#070C0B]"
                       : "text-[#9BB0A8] hover:text-[#F6F4EE]",
                   ].join(" ")}
                 >
@@ -419,7 +502,7 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
             <button
               type="button"
               onClick={() => setStatusModalOpen(true)}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-400/25 bg-[#111917] px-3 py-1.5 text-[12px] font-medium text-[#E6EEEB] transition hover:border-emerald-400/50 hover:bg-[#16211E]"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-400/28 bg-[#0F1715] px-3 py-1.5 text-[12px] font-medium text-[#E6EEEB] transition hover:border-emerald-400/55 hover:bg-[#15201D]"
             >
               <Radio className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
               <span className="hidden sm:inline">
@@ -429,6 +512,43 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
             </button>
           </div>
         </header>
+
+        {/* Interactive 1-Click Scenario Bar right above the stage (immediate discoverability) */}
+        <div className="mb-3">
+          <ScenarioDock
+            lang={lang}
+            isBusy={isSending || !sessionKey}
+            isTourRunning={isTourRunning}
+            busyDateKey={busyDateKey}
+            onTriggerScenario={(msg) => {
+              setMobileTab("chat");
+              void sendMessage(msg, true);
+            }}
+            onToggleTour={() => void handleToggleTour()}
+            onReset={() => void handleReset()}
+          />
+        </div>
+
+        {/* Live Tour Narrator Banner */}
+        {tourCaption ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-[#D9B97E]/40 bg-[#1B1912]/95 px-4 py-2 text-[12px] font-medium text-[#F5DFB0]"
+          >
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#D9B97E]" aria-hidden="true" />
+              <span>{tourCaption}</span>
+            </div>
+            <button
+              type="button"
+              onClick={stopTour}
+              className="cursor-pointer rounded-lg border border-[#D9B97E]/35 px-2.5 py-0.5 text-[11px] hover:bg-[#D9B97E]/20"
+            >
+              {lang === "sq" ? "Merr kontrollin" : "Take control"}
+            </button>
+          </div>
+        ) : null}
 
         {/* Error Banner */}
         {errorBanner ? (
@@ -448,15 +568,13 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
         ) : null}
 
         {/* Mobile Tab Switcher (< 1024px) */}
-        <div className="mb-3 grid grid-cols-2 gap-2 rounded-xl border border-[#ECF5F1]/10 bg-[#111917] p-1 lg:hidden">
+        <div className="mb-3 grid grid-cols-2 gap-2 rounded-xl border border-[#ECF5F1]/10 bg-[#0F1715] p-1 lg:hidden">
           <button
             type="button"
             onClick={() => setMobileTab("chat")}
             className={[
               "flex cursor-pointer items-center justify-center gap-2 rounded-lg py-2 text-[13px] font-semibold transition",
-              mobileTab === "chat"
-                ? "bg-emerald-500/20 text-emerald-100"
-                : "text-[#9BB0A8]",
+              mobileTab === "chat" ? "bg-emerald-500/20 text-emerald-100" : "text-[#9BB0A8]",
             ].join(" ")}
           >
             <MessageCircle className="h-4 w-4" aria-hidden="true" />
@@ -470,14 +588,12 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
             }}
             className={[
               "flex cursor-pointer items-center justify-center gap-2 rounded-lg py-2 text-[13px] font-semibold transition",
-              mobileTab === "desk"
-                ? "bg-emerald-500/20 text-emerald-100"
-                : "text-[#9BB0A8]",
+              mobileTab === "desk" ? "bg-emerald-500/20 text-emerald-100" : "text-[#9BB0A8]",
             ].join(" ")}
           >
             <CalendarDays className="h-4 w-4" aria-hidden="true" />
             <span>{lang === "sq" ? "Kalendari" : "Clinic Desk"}</span>
-            {unreadDeskCount > 0 || openHandoffsCount > 0 ? (
+            {mobileBadgeTotal > 0 ? (
               <span
                 className={[
                   "rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums",
@@ -486,15 +602,15 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
                     : "bg-emerald-400 text-[#06130E]",
                 ].join(" ")}
               >
-                {Math.max(unreadDeskCount, openHandoffsCount)}
+                {mobileBadgeTotal}
               </span>
             ) : null}
           </button>
         </div>
 
         {/* Main 3-Zone Interactive Stage */}
-        <main className="grid flex-1 grid-cols-1 items-stretch gap-4 lg:grid-cols-[380px_190px_minmax(0,1fr)] xl:grid-cols-[392px_210px_minmax(0,1fr)]">
-          {/* Left: Interactive WhatsApp Phone */}
+        <main className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[392px_196px_minmax(0,1fr)] xl:grid-cols-[400px_216px_minmax(0,1fr)]">
+          {/* Left: Sculpted Interactive WhatsApp Phone */}
           <div className={mobileTab === "chat" ? "block" : "hidden lg:block"}>
             <WhatsAppPhone
               clinic={clinic}
@@ -506,9 +622,10 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
             />
           </div>
 
-          {/* Center: Live Luminous Signal Fibre Bridge */}
-          <div className="flex flex-col justify-center">
+          {/* Center: Luminous Optical Signal Fibre Bridge */}
+          <div className="flex flex-col justify-center lg:pt-6">
             <SignalFibreCanvas
+              lang={lang}
               trace={lastTrace}
               pulseKey={pulseKey}
               isProcessing={isSending}
@@ -516,7 +633,7 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
             />
           </div>
 
-          {/* Right: Morphing Live Reception Dashboard */}
+          {/* Right: Clear Confirmed-First Clinic Reception Desk */}
           <div className={mobileTab === "desk" ? "block" : "hidden lg:block"}>
             <ReceptionDashboard
               clinic={clinic}
@@ -536,20 +653,58 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
           </div>
         </main>
 
-        {/* Bottom 1-Click Scenario & Auto-Tour Dock */}
-        <div className="mt-4">
-          <ScenarioDock
-            lang={lang}
-            isBusy={isSending || !sessionKey}
-            isTourRunning={isTourRunning}
-            onTriggerScenario={(msg) => {
-              setMobileTab("chat");
-              void sendMessage(msg, true);
-            }}
-            onToggleTour={() => void handleToggleTour()}
-            onReset={() => void handleReset()}
-          />
-        </div>
+        {/* Below-the-Fold Clinic Pitch Strip (for curious clinic owners who scroll) */}
+        <footer className="mt-10 border-t border-[#ECF5F1]/8 pt-7 pb-6">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/12 text-emerald-300">
+                <Clock3 className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-[14px] font-semibold text-[#F6F4EE]">
+                  {lang === "sq" ? "Përgjigje 24/7 jashtë orarit" : "24/7 after-hours capture"}
+                </h2>
+                <p className="mt-1 text-[13px] leading-relaxed text-[#9EB3AB]">
+                  {lang === "sq"
+                    ? "Pacientët që shkruajnë në mbrëmje ose në fundjavë marrin orarin e konfirmuar pa pritur mëngjesin."
+                    : "Patients texting in the evening or on weekends lock a verified chair slot without waiting for morning staff."}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D9B97E]/30 bg-[#D9B97E]/12 text-[#EBD09B]">
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-[14px] font-semibold text-[#F6F4EE]">
+                  {lang === "sq" ? "Zero dublime dhe siguri klinike" : "Zero double-booking and triage safety"}
+                </h2>
+                <p className="mt-1 text-[13px] leading-relaxed text-[#9EB3AB]">
+                  {lang === "sq"
+                    ? "Oraret e zëna bllokohen automatikisht, kurse rastet me dhimbje urgjente njoftojnë menjëherë recepsionin."
+                    : "Occupied and overlapping slots are blocked server-side, while acute pain escalates straight to your human team."}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#ECF5F1]/14 bg-[#15201D] text-[#D5E1DC]">
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-[14px] font-semibold text-[#F6F4EE]">
+                  {lang === "sq" ? "Instalohet me numrin tuaj në WhatsApp" : "Connects to your real WhatsApp number"}
+                </h2>
+                <p className="mt-1 text-[13px] leading-relaxed text-[#9EB3AB]">
+                  {lang === "sq"
+                    ? "Shërbimet, mjekët dhe orari i klinikës suaj përshtaten brenda 15 minutash me Meta WhatsApp Cloud API."
+                    : "Your doctors, services, and hours plug directly into Meta's official WhatsApp Business Cloud API in minutes."}
+                </p>
+              </div>
+            </div>
+          </div>
+        </footer>
       </div>
 
       <WhatsAppStatusModal
