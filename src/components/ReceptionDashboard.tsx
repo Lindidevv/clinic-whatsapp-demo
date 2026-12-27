@@ -30,17 +30,21 @@ interface ReceptionDashboardProps {
   onQuickBookSlot: (dateKey: string, timeSlot: string) => void;
 }
 
+const WEEKDAYS: Record<Lang, string[]> = {
+  sq: ["Diel", "Hën", "Mar", "Mër", "Enj", "Pre", "Sht"],
+  en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+};
+
 function formatDayTab(dateKey: string, idx: number, lang: Lang): { top: string; bottom: string } {
   const d = new Date(`${dateKey}T12:00:00Z`);
-  const locale = lang === "sq" ? "sq-AL" : "en-US";
   const weekday = Number.isNaN(d.getTime())
     ? dateKey.slice(5)
-    : d.toLocaleDateString(locale, { weekday: "short", timeZone: "UTC" });
+    : WEEKDAYS[lang][d.getUTCDay()] ?? dateKey.slice(5);
   const dayNum = dateKey.slice(8, 10);
   const monthNum = dateKey.slice(5, 7);
   if (idx === 0) {
     return {
-      top: lang === "sq" ? "Sot / Radhës" : "Next Open",
+      top: lang === "sq" ? "Radhës" : "Next Open",
       bottom: `${dayNum}.${monthNum}`,
     };
   }
@@ -85,7 +89,7 @@ export function ReceptionDashboard({
   return (
     <section
       aria-label={lang === "sq" ? "Kalendari live i recepsionit" : "Live Clinic Reception Desk"}
-      className="flex h-full min-h-[590px] flex-col overflow-hidden rounded-[28px] border border-[#ECF5F1]/10 bg-[#111917] shadow-[0_28px_68px_-24px_rgba(0,0,0,0.75)]"
+      className="flex h-[585px] lg:h-[600px] flex-col overflow-hidden rounded-[28px] border border-[#ECF5F1]/10 bg-[#111917] shadow-[0_28px_68px_-24px_rgba(0,0,0,0.75)]"
     >
       {/* Top KPI Ribbon */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECF5F1]/8 px-5 py-4">
@@ -244,8 +248,8 @@ export function ReceptionDashboard({
       </div>
 
       {/* Live Slot Matrix */}
-      <div className="clinical-scroll flex-1 overflow-y-auto px-5 py-4">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div className="clinical-scroll flex-1 overflow-y-auto px-5 py-3.5">
+        <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
           {daySlots.map((slot) => {
             const apt = appointmentBySlot.get(slot);
             const isHighlighted = Boolean(apt && apt.id === highlightedAppointmentId);

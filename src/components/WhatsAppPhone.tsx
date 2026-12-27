@@ -90,7 +90,7 @@ export function WhatsAppPhone({
     >
       <motion.div
         style={canTilt ? { rotateX, rotateY, transformStyle: "preserve-3d" } : undefined}
-        className="relative mx-auto flex h-[590px] w-full max-w-[390px] flex-col overflow-hidden rounded-[34px] border border-[#ECF5F1]/14 bg-[#0D1412] p-2.5 shadow-[0_30px_70px_-24px_rgba(0,0,0,0.85)]"
+        className="relative mx-auto flex h-[585px] lg:h-[600px] w-full max-w-[390px] flex-col overflow-hidden rounded-[34px] border border-[#ECF5F1]/14 bg-[#0D1412] p-2.5 shadow-[0_30px_70px_-24px_rgba(0,0,0,0.85)]"
       >
         {/* Sculpted inner phone glass frame */}
         <div className="flex h-full flex-col overflow-hidden rounded-[26px] border border-[#ECF5F1]/10 bg-[#0B141A]">

@@ -191,7 +191,7 @@ export function SignalFibreCanvas({
       aria-label="Live Message to Calendar Signal Pipeline"
     >
       {/* Desktop vertical signal bridge */}
-      <div className="relative hidden lg:flex lg:h-[580px] lg:w-full lg:flex-col lg:items-center lg:justify-center">
+      <div className="relative hidden lg:flex lg:h-[600px] lg:w-full lg:flex-col lg:items-center lg:justify-center">
         <canvas
           ref={canvasRef}
           className="pointer-events-none absolute inset-0 h-full w-full"
