@@ -1,0 +1,75 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model ClinicSession {
+  id                String         @id @default(cuid())
+  clinicSlug        String
+  sessionKey        String
+  lang              String         @default("sq")
+  patientName       String?
+  pendingIntentJson String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  messages          Message[]
+  appointments      Appointment[]
+  handoffs          HandoffAlert[]
+
+  @@unique([clinicSlug, sessionKey])
+}
+
+model Message {
+  id                String        @id @default(cuid())
+  sessionId         String
+  session           ClinicSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role              String
+  channel           String        @default("web")
+  externalMessageId String?       @unique
+  text              String
+  quickRepliesJson  String        @default("[]")
+  pipelineTraceJson String        @default("[]")
+  createdAt         DateTime      @default(now())
+
+  @@index([sessionId, createdAt])
+}
+
+model Appointment {
+  id           String        @id @default(cuid())
+  sessionId    String
+  session      ClinicSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  clinicSlug   String
+  patientName  String
+  patientPhone String
+  serviceId    String
+  serviceLabel String
+  doctorName   String
+  dateKey      String
+  timeSlot     String
+  durationMin  Int
+  status       String        @default("confirmed")
+  notes        String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([sessionId, dateKey, timeSlot])
+}
+
+model HandoffAlert {
+  id           String        @id @default(cuid())
+  sessionId    String
+  session      ClinicSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  clinicSlug   String
+  patientName  String
+  patientPhone String
+  reason       String
+  severity     String        @default("urgent")
+  status       String        @default("open")
+  createdAt    DateTime      @default(now())
+
+  @@index([sessionId, status])
+}
