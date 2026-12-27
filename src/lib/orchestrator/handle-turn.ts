@@ -1,4 +1,5 @@
-import { getClinicConfig } from "@/config/clinics";
+import { type ClinicConfig, getClinicConfig } from "@/config/clinics";
+import { getCountryDefaults } from "@/config/demo-schema";
 import { BookingToolExecutor } from "@/lib/booking/tools";
 import { getClinicStore } from "@/lib/store";
 import type { ClinicStore } from "@/lib/store/types";
@@ -15,9 +16,10 @@ export async function handleInboundMessage(
   deps?: {
     store?: ClinicStore;
     geminiCaller?: GeminiCaller;
+    clinic?: ClinicConfig;
   },
 ): Promise<HandleTurnResult> {
-  const clinic = getClinicConfig(input.clinicSlug);
+  const clinic = deps?.clinic ?? getClinicConfig(input.clinicSlug);
   if (!clinic) {
     throw new Error(`Unknown clinic slug: ${input.clinicSlug}`);
   }
@@ -27,6 +29,7 @@ export async function handleInboundMessage(
     clinic.slug,
     input.sessionKey,
     input.preferredLang ?? clinic.defaultLang,
+    deps?.clinic,
   );
 
   // Atomic inbound deduplication for Meta WhatsApp webhook retries (wamid)
@@ -52,18 +55,20 @@ export async function handleInboundMessage(
 
   const lang = detectLanguage(input.text, snapshot.session.lang, input.preferredLang);
 
+  const countryDefaults = getCountryDefaults(clinic.country);
   const defaultPhone =
     input.patientPhone?.trim() ||
     (input.sessionKey.startsWith("wa:")
       ? `+${input.sessionKey.slice(3)}`
-      : "+383 49 555 019");
+      : countryDefaults.defaultPhonePrefix);
 
   const tools = new BookingToolExecutor(store, clinic, snapshot.session.id, defaultPhone);
 
   let output: OrchestratorOutput | null = null;
 
-  // Hard clinical safety: urgent symptoms always route deterministically so medical advice is never generated
-  const shouldUseGemini = !isUrgentSymptomText(input.text);
+  // Hard clinical safety: urgent symptoms always route deterministically for clinical businesses
+  const shouldUseGemini =
+    clinic.escalationMode !== "clinical-urgent" || !isUrgentSymptomText(input.text);
   const geminiFn = deps?.geminiCaller ?? callGeminiOrchestrator;
 
   if (shouldUseGemini) {

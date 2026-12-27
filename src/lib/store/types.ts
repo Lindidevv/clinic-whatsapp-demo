@@ -1,4 +1,4 @@
-import type { Lang } from "@/config/clinics";
+import type { ClinicConfig, Lang } from "@/config/clinics";
 
 export type PipelineStage = "received" | "intent" | "tool_exec" | "calendar_sync";
 
@@ -130,8 +130,14 @@ export interface ClinicStore {
     clinicSlug: string,
     sessionKey: string,
     defaultLang?: Lang,
+    clinicOverride?: ClinicConfig,
   ): Promise<SessionSnapshot>;
-  resetSession(clinicSlug: string, sessionKey: string, defaultLang?: Lang): Promise<SessionSnapshot>;
+  resetSession(
+    clinicSlug: string,
+    sessionKey: string,
+    defaultLang?: Lang,
+    clinicOverride?: ClinicConfig,
+  ): Promise<SessionSnapshot>;
   updateSession(
     sessionId: string,
     patch: {

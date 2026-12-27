@@ -90,6 +90,12 @@ export function WhatsAppPhone({
 
   const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id;
 
+  const customerLower = clinic.terminology.customer[lang].toLowerCase();
+  const phoneRoleTitle =
+    lang === "sq"
+      ? `1. WhatsApp i ${customerLower === "pacient" ? "pacientit" : "klientit"}`
+      : `1. ${clinic.terminology.customer.en}'s WhatsApp`;
+
   return (
     <div
       className="flex w-full flex-col items-center"
@@ -103,7 +109,7 @@ export function WhatsAppPhone({
           <span className="flex h-5 w-5 items-center justify-center rounded-md border border-emerald-400/35 bg-emerald-500/15 text-emerald-300">
             <Smartphone className="h-3 w-3" aria-hidden="true" />
           </span>
-          <span>{lang === "sq" ? "1. Telefoni i pacientit" : "1. Patient's WhatsApp"}</span>
+          <span>{phoneRoleTitle}</span>
         </div>
         <span className="text-[11px] text-[#8FA59D]">
           {lang === "sq" ? "Shkruaj ose kliko butonat" : "Type or tap quick buttons"}
@@ -182,7 +188,7 @@ export function WhatsAppPhone({
               <Lock className="h-2.5 w-2.5" aria-hidden="true" />
               {lang === "sq"
                 ? "Përgjigje automatike edhe jashtë orarit"
-                : "Automatic replies even after clinic hours"}
+                : "Automatic replies even after business hours"}
             </span>
           </div>
 
@@ -279,11 +285,13 @@ export function WhatsAppPhone({
               maxLength={600}
               placeholder={
                 lang === "sq"
-                  ? "Shkruani si pacient në WhatsApp..."
-                  : "Type as a patient on WhatsApp..."
+                  ? `Shkruani si ${customerLower} në WhatsApp...`
+                  : `Type as a ${customerLower} on WhatsApp...`
               }
               aria-label={
-                lang === "sq" ? "Shkruani mesazhin e pacientit" : "Type patient WhatsApp message"
+                lang === "sq"
+                  ? `Shkruani mesazhin e ${customerLower}`
+                  : `Type ${customerLower} WhatsApp message`
               }
               className="flex-1 rounded-full border border-[#ECF5F1]/12 bg-[#0B141A] px-3.5 py-2 text-[13px] text-[#F6F4EE] placeholder:text-[#7F968E] focus:border-emerald-400/55 focus:outline-none"
             />

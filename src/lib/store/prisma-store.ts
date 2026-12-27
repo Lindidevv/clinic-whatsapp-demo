@@ -1,5 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client";
-import type { Lang } from "@/config/clinics";
+import type { ClinicConfig, Lang } from "@/config/clinics";
 import { buildSeedData } from "./seed";
 import type {
   AppendMessageInput,
@@ -180,8 +180,9 @@ export class PrismaClinicStore implements ClinicStore {
     clinicSlug: string,
     sessionKey: string,
     lang: Lang,
+    clinicOverride?: ClinicConfig,
   ): Promise<SessionSnapshot> {
-    const seed = buildSeedData(clinicSlug, lang);
+    const seed = buildSeedData(clinicSlug, lang, new Date(), clinicOverride);
     const created = await this.prisma.clinicSession.create({
       data: {
         clinicSlug: seed.clinic.slug,
@@ -231,6 +232,7 @@ export class PrismaClinicStore implements ClinicStore {
     clinicSlug: string,
     sessionKey: string,
     defaultLang: Lang = "sq",
+    clinicOverride?: ClinicConfig,
   ): Promise<SessionSnapshot> {
     const normalizedSlug = clinicSlug.trim().toLowerCase();
     const existing = await this.prisma.clinicSession.findUnique({
@@ -256,13 +258,14 @@ export class PrismaClinicStore implements ClinicStore {
       };
     }
 
-    return this.seedSession(normalizedSlug, sessionKey, defaultLang);
+    return this.seedSession(normalizedSlug, sessionKey, defaultLang, clinicOverride);
   }
 
   async resetSession(
     clinicSlug: string,
     sessionKey: string,
     defaultLang: Lang = "sq",
+    clinicOverride?: ClinicConfig,
   ): Promise<SessionSnapshot> {
     const normalizedSlug = clinicSlug.trim().toLowerCase();
     await this.prisma.clinicSession.deleteMany({
@@ -271,7 +274,7 @@ export class PrismaClinicStore implements ClinicStore {
         sessionKey,
       },
     });
-    return this.seedSession(normalizedSlug, sessionKey, defaultLang);
+    return this.seedSession(normalizedSlug, sessionKey, defaultLang, clinicOverride);
   }
 
   async updateSession(

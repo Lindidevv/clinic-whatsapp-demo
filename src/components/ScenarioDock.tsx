@@ -7,11 +7,13 @@ import {
   ReceiptText,
   RotateCcw,
   ShieldAlert,
+  Sparkles,
   Square,
 } from "lucide-react";
-import type { Lang } from "@/config/clinics";
+import type { ClinicConfig, DemoScenario, Lang } from "@/config/clinics";
 
 interface ScenarioDockProps {
+  clinic: ClinicConfig;
   lang: Lang;
   isBusy: boolean;
   isTourRunning: boolean;
@@ -32,7 +34,20 @@ function RollText({ label }: { label: string }) {
   );
 }
 
+function pickScenarioIcon(scenario: DemoScenario, idx: number) {
+  if (scenario.tone === "coral" || scenario.id.includes("urgent") || scenario.id.includes("human")) {
+    return AlertTriangle;
+  }
+  if (scenario.id.includes("conflict")) return ShieldAlert;
+  if (scenario.id.includes("price") || scenario.id.includes("menu") || scenario.id.includes("faq")) {
+    return ReceiptText;
+  }
+  if (scenario.tone === "emerald" || idx === 0) return CalendarPlus;
+  return Sparkles;
+}
+
 export function ScenarioDock({
+  clinic,
   lang,
   isBusy,
   isTourRunning,
@@ -41,68 +56,13 @@ export function ScenarioDock({
   onToggleTour,
   onReset,
 }: ScenarioDockProps) {
-  const scenarios =
-    lang === "sq"
-      ? [
-          {
-            id: "book",
-            label: "Rezervo pastrim",
-            message: "Dua termin për pastrim dhëmbësh",
-            Icon: CalendarPlus,
-            tone: "emerald",
-          },
-          {
-            id: "conflict",
-            label: "Provo orar të zënë (10:00)",
-            message: `Dua pastrim dhëmbësh më ${busyDateKey} në 10:00`,
-            Icon: ShieldAlert,
-            tone: "neutral",
-          },
-          {
-            id: "prices",
-            label: "Çmimet & Orari",
-            message: "Sa është çmimi dhe cili është orari?",
-            Icon: ReceiptText,
-            tone: "neutral",
-          },
-          {
-            id: "urgent",
-            label: "Dhimbje urgjente",
-            message: "Kam dhimbje të fortë dhëmbi dhe ënjtje",
-            Icon: AlertTriangle,
-            tone: "coral",
-          },
-        ]
-      : [
-          {
-            id: "book",
-            label: "Book cleaning",
-            message: "I want to book teeth cleaning",
-            Icon: CalendarPlus,
-            tone: "emerald",
-          },
-          {
-            id: "conflict",
-            label: "Test busy slot (10:00)",
-            message: `I want teeth cleaning on ${busyDateKey} at 10:00`,
-            Icon: ShieldAlert,
-            tone: "neutral",
-          },
-          {
-            id: "prices",
-            label: "Prices & Hours",
-            message: "What are your prices and working hours?",
-            Icon: ReceiptText,
-            tone: "neutral",
-          },
-          {
-            id: "urgent",
-            label: "Urgent pain alert",
-            message: "I have severe tooth pain and swelling",
-            Icon: AlertTriangle,
-            tone: "coral",
-          },
-        ];
+  const scenarios = clinic.scenarios.map((s, idx) => ({
+    id: s.id,
+    label: s.label[lang],
+    message: s.message[lang].replaceAll("{busyDateKey}", busyDateKey),
+    Icon: pickScenarioIcon(s, idx),
+    tone: s.tone,
+  }));
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#ECF5F1]/10 bg-[#0F1715]/94 px-3.5 py-2.5 shadow-[0_18px_40px_-20px_rgba(0,0,0,0.8)]">

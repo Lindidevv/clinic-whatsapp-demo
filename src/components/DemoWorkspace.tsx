@@ -341,16 +341,27 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
       });
 
     const activeLang = langRef.current;
+    const primaryService = clinic.services[0];
+    const primaryServiceName = primaryService?.name[activeLang] ?? clinic.terminology.bookingNoun[activeLang];
+    const customerLabel = clinic.terminology.customer[activeLang];
+    const tourName =
+      clinic.sampleSeed?.customers?.[0]?.name ??
+      (activeLang === "sq" ? "Lindi Sylqa" : "Elena Krasniqi");
+
     setTourCaption(
       activeLang === "sq"
-        ? "Hapi 1/3: Pacienti shkruan në WhatsApp në mbrëmje për pastrim dhëmbësh..."
-        : "Step 1/3: Patient texts on WhatsApp after hours asking for teeth cleaning...",
+        ? `Hapi 1/3: ${customerLabel} shkruan në WhatsApp jashtë orarit për ${primaryServiceName}...`
+        : `Step 1/3: ${customerLabel} texts on WhatsApp after hours asking for ${primaryServiceName}...`,
     );
 
     const step1Msg =
-      activeLang === "sq"
-        ? "Dua termin për pastrim dhëmbësh"
-        : "I want to book teeth cleaning";
+      clinic.sector === "dental"
+        ? activeLang === "sq"
+          ? "Dua termin për pastrim dhëmbësh"
+          : "I want to book teeth cleaning"
+        : activeLang === "sq"
+          ? `Dua ${clinic.terminology.bookingNoun.sq} për ${primaryServiceName}`
+          : `I want to book ${primaryServiceName}`;
 
     const s1 = await sendMessage(step1Msg, false);
     if (!s1 || !isStillActive()) {
@@ -370,8 +381,8 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
 
     setTourCaption(
       activeLang === "sq"
-        ? "Hapi 2/3: Asistenti kontrollon oraret e lira dhe pacienti zgjedh orën..."
-        : "Step 2/3: Assistant checks live chair availability and patient picks a slot...",
+        ? `Hapi 2/3: Asistenti kontrollon oraret e lira dhe ${customerLabel.toLowerCase()} zgjedh orën...`
+        : `Step 2/3: Assistant checks live availability and ${customerLabel.toLowerCase()} picks a slot...`,
     );
 
     const s2 = await sendMessage(firstSlotPayload, false);
@@ -384,11 +395,11 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
 
     setTourCaption(
       activeLang === "sq"
-        ? "Hapi 3/3: Pacienti jep emrin dhe termini bllokohet direkt në kalendarin e klinikës!"
-        : "Step 3/3: Patient confirms name and the booking locks live onto the clinic desk!",
+        ? `Hapi 3/3: ${customerLabel} jep emrin dhe rezervimi bllokohet direkt në kalendar!`
+        : `Step 3/3: ${customerLabel} confirms name and the booking locks live onto the desk!`,
     );
 
-    await sendMessage(activeLang === "sq" ? "Lindi Sylqa" : "Elena Krasniqi", false);
+    await sendMessage(tourName, false);
     if (isStillActive()) {
       setIsTourRunning(false);
       window.setTimeout(() => {
@@ -402,10 +413,11 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
   const handleQuickBookSlot = (dateKey: string, timeSlot: string) => {
     stopTour();
     setMobileTab("chat");
+    const primaryServiceName = clinic.services[0]?.name[lang] ?? clinic.terminology.bookingNoun[lang];
     const msg =
       lang === "sq"
-        ? `Dua pastrim dhëmbësh më ${dateKey} në ${timeSlot}`
-        : `Book teeth cleaning on ${dateKey} at ${timeSlot}`;
+        ? `Dua ${primaryServiceName} më ${dateKey} në ${timeSlot}`
+        : `Book ${primaryServiceName} on ${dateKey} at ${timeSlot}`;
     void sendMessage(msg, true);
   };
 
@@ -439,41 +451,43 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
             <div className="min-w-0">
               <h1 className="text-[20px] leading-[1.12] font-semibold tracking-[-0.03em] text-[#F6F4EE] sm:text-[24px]">
                 {lang === "sq"
-                  ? `${clinic.name}: WhatsApp në kalendarin e klinikës`
-                  : `${clinic.name}: WhatsApp straight to your clinic desk`}
+                  ? `${clinic.name}: WhatsApp direkt në kalendarin live`
+                  : `${clinic.name}: WhatsApp straight to your live desk`}
               </h1>
               <p className="mt-0.5 text-[12px] text-[#9EB3AB] sm:text-[13px]">
                 {lang === "sq"
-                  ? "Pacienti shkruan majtas, asistenti 24/7 bllokon terminin djathtas pa dublime."
-                  : "Patient texts on the left, the 24/7 assistant locks the confirmed slot on the right."}
+                  ? `${clinic.terminology.customer.sq} shkruan majtas, asistenti 24/7 bllokon orarin djathtas pa dublime.`
+                  : `${clinic.terminology.customer.en} texts on the left, the 24/7 assistant locks the confirmed slot on the right.`}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Multi-clinic preset switcher */}
-            <div className="flex items-center rounded-xl border border-[#ECF5F1]/10 bg-[#0F1715] p-1">
-              {clinics.map((c) => {
-                const active = c.slug === clinic.slug;
-                return (
-                  <button
-                    key={c.slug}
-                    type="button"
-                    onClick={() => {
-                      if (!active) router.push(`/demo/${c.slug}`);
-                    }}
-                    className={[
-                      "cursor-pointer rounded-lg px-2.5 py-1 text-[12px] font-medium transition",
-                      active
-                        ? "bg-emerald-500/20 text-emerald-100"
-                        : "text-[#8FA59D] hover:text-[#E6EEEB]",
-                    ].join(" ")}
-                  >
-                    {c.shortName}
-                  </button>
-                );
-              })}
-            </div>
+            {/* Multi-preset switcher (only shown for publicly listed demos) */}
+            {clinics.length > 1 ? (
+              <div className="flex items-center rounded-xl border border-[#ECF5F1]/10 bg-[#0F1715] p-1">
+                {clinics.map((c) => {
+                  const active = c.slug === clinic.slug;
+                  return (
+                    <button
+                      key={c.slug}
+                      type="button"
+                      onClick={() => {
+                        if (!active) router.push(`/demo/${c.slug}`);
+                      }}
+                      className={[
+                        "cursor-pointer rounded-lg px-2.5 py-1 text-[12px] font-medium transition",
+                        active
+                          ? "bg-emerald-500/20 text-emerald-100"
+                          : "text-[#8FA59D] hover:text-[#E6EEEB]",
+                      ].join(" ")}
+                    >
+                      {c.shortName}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
 
             {/* Language Switcher SQ | EN */}
             <div
@@ -516,6 +530,7 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
         {/* Interactive 1-Click Scenario Bar right above the stage (immediate discoverability) */}
         <div className="mb-3">
           <ScenarioDock
+            clinic={clinic}
             lang={lang}
             isBusy={isSending || !sessionKey}
             isTourRunning={isTourRunning}
@@ -592,7 +607,7 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
             ].join(" ")}
           >
             <CalendarDays className="h-4 w-4" aria-hidden="true" />
-            <span>{lang === "sq" ? "Kalendari" : "Clinic Desk"}</span>
+            <span>{clinic.terminology.deskTitle[lang]}</span>
             {mobileBadgeTotal > 0 ? (
               <span
                 className={[
@@ -653,7 +668,7 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
           </div>
         </main>
 
-        {/* Below-the-Fold Clinic Pitch Strip (for curious clinic owners who scroll) */}
+        {/* Below-the-Fold Pitch Strip */}
         <footer className="mt-10 border-t border-[#ECF5F1]/8 pt-7 pb-6">
           <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
             <div className="flex items-start gap-3">
@@ -666,8 +681,8 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
                 </h2>
                 <p className="mt-1 text-[13px] leading-relaxed text-[#9EB3AB]">
                   {lang === "sq"
-                    ? "Pacientët që shkruajnë në mbrëmje ose në fundjavë marrin orarin e konfirmuar pa pritur mëngjesin."
-                    : "Patients texting in the evening or on weekends lock a verified chair slot without waiting for morning staff."}
+                    ? "Mesazhet në mbrëmje ose në fundjavë kthehen në rezervime të konfirmuara pa pritur mëngjesin."
+                    : "After-hours and weekend inquiries lock into verified calendar slots without waiting for morning staff."}
                 </p>
               </div>
             </div>
@@ -678,12 +693,22 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
               </span>
               <div>
                 <h2 className="text-[14px] font-semibold text-[#F6F4EE]">
-                  {lang === "sq" ? "Zero dublime dhe siguri klinike" : "Zero double-booking and triage safety"}
+                  {clinic.escalationMode === "clinical-urgent"
+                    ? lang === "sq"
+                      ? "Zero dublime dhe siguri klinike"
+                      : "Zero double-booking and triage safety"
+                    : lang === "sq"
+                      ? "Zero dublime dhe njoftim prioritar"
+                      : "Zero double-booking and priority handoff"}
                 </h2>
                 <p className="mt-1 text-[13px] leading-relaxed text-[#9EB3AB]">
-                  {lang === "sq"
-                    ? "Oraret e zëna bllokohen automatikisht, kurse rastet me dhimbje urgjente njoftojnë menjëherë recepsionin."
-                    : "Occupied and overlapping slots are blocked server-side, while acute pain escalates straight to your human team."}
+                  {clinic.escalationMode === "clinical-urgent"
+                    ? lang === "sq"
+                      ? "Oraret e zëna bllokohen automatikisht, kurse rastet me dhimbje urgjente njoftojnë menjëherë recepsionin."
+                      : "Occupied and overlapping slots are blocked server-side, while acute pain escalates straight to your human team."
+                    : lang === "sq"
+                      ? "Oraret e zëna bllokohen automatikisht, kurse kërkesat urgjente kalojnë menjëherë te ekipi juaj."
+                      : "Occupied slots are blocked server-side, while urgent or high-value requests escalate straight to your team."}
                 </p>
               </div>
             </div>
@@ -698,8 +723,8 @@ export function DemoWorkspace({ initialClinic, clinics }: DemoWorkspaceProps) {
                 </h2>
                 <p className="mt-1 text-[13px] leading-relaxed text-[#9EB3AB]">
                   {lang === "sq"
-                    ? "Shërbimet, mjekët dhe orari i klinikës suaj përshtaten brenda 15 minutash me Meta WhatsApp Cloud API."
-                    : "Your doctors, services, and hours plug directly into Meta's official WhatsApp Business Cloud API in minutes."}
+                    ? `Shërbimet, ekipi dhe orari i ${clinic.shortName} lidhen direkt me Meta WhatsApp Cloud API brenda 15 minutash.`
+                    : `${clinic.shortName}'s services, team, and hours plug directly into Meta's official WhatsApp Business Cloud API in minutes.`}
                 </p>
               </div>
             </div>

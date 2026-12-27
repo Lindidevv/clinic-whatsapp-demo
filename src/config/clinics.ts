@@ -1,39 +1,44 @@
-export type Lang = "sq" | "en";
+import { GENERATED_DEMOS } from "./demos.generated";
+import {
+  type DemoConfig,
+  type DemoCurrency,
+  type DemoScenario,
+  type DemoService,
+  type DemoTerminology,
+  type DemoType,
+  type EscalationMode,
+  type Lang,
+  type LocalizedText,
+  formatMoney,
+  normalizeDemoLeadInput,
+} from "./demo-schema";
 
-export interface ClinicService {
-  id: string;
-  durationMin: number;
-  priceEur: number;
-  name: Record<Lang, string>;
-  summary: Record<Lang, string>;
-  keywords: string[];
-}
+export type {
+  DemoConfig,
+  DemoCurrency,
+  DemoScenario,
+  DemoService,
+  DemoTerminology,
+  DemoType,
+  EscalationMode,
+  Lang,
+  LocalizedText,
+};
+export { formatMoney, normalizeDemoLeadInput };
 
-export interface ClinicConfig {
-  slug: string;
-  name: string;
-  shortName: string;
-  city: string;
-  address: string;
-  phoneDisplay: string;
-  doctors: string[];
-  defaultLang: Lang;
-  workingDays: number[]; // 0 = Sun, 1 = Mon, ... 6 = Sat
-  openHour: number;
-  closeHour: number;
-  saturdayCloseHour?: number;
-  slotStepMin: number;
-  services: ClinicService[];
-  hoursLabel: Record<Lang, string>;
-  welcomeMessage: Record<Lang, string>;
-  demoDisclaimer: Record<Lang, string>;
-}
+// Backward-compatible aliases for existing clinic code & tests
+export type ClinicConfig = DemoConfig;
+export type ClinicService = DemoService;
 
-export const CLINICS: Record<string, ClinicConfig> = {
-  eds: {
+const BUILTIN_CLINICS: Record<string, DemoConfig> = {
+  eds: normalizeDemoLeadInput({
     slug: "eds",
+    demoType: "whatsapp-booking",
+    sector: "dental",
+    listedInSwitcher: true,
     name: "EDS Dental Clinic",
     shortName: "EDS Dental",
+    country: "XK",
     city: "Prishtinë",
     address: "Rr. Bulevardi i Dëshmorëve, Prishtinë",
     phoneDisplay: "+383 49 123 456",
@@ -44,6 +49,7 @@ export const CLINICS: Record<string, ClinicConfig> = {
     closeHour: 19,
     saturdayCloseHour: 14,
     slotStepMin: 30,
+    escalationMode: "clinical-urgent",
     hoursLabel: {
       sq: "Hënë–Premte 09:00–19:00 · Shtunë 09:00–14:00 · Diel mbyllur",
       en: "Mon–Fri 09:00–19:00 · Sat 09:00–14:00 · Sun closed",
@@ -56,6 +62,44 @@ export const CLINICS: Record<string, ClinicConfig> = {
       sq: "Orari dhe çmimet janë shembuj demonstrues, personalizohen për klinikën tuaj brenda 15 minutash.",
       en: "Sample demo schedule & prices, customizable to your clinic in 15 minutes.",
     },
+    scenarios: [
+      {
+        id: "book",
+        label: { sq: "Rezervo pastrim", en: "Book cleaning" },
+        message: {
+          sq: "Dua termin për pastrim dhëmbësh",
+          en: "I want to book teeth cleaning",
+        },
+        tone: "emerald",
+      },
+      {
+        id: "conflict",
+        label: { sq: "Provo orar të zënë (10:00)", en: "Test busy slot (10:00)" },
+        message: {
+          sq: "Dua pastrim dhëmbësh më {busyDateKey} në 10:00",
+          en: "I want teeth cleaning on {busyDateKey} at 10:00",
+        },
+        tone: "neutral",
+      },
+      {
+        id: "prices",
+        label: { sq: "Çmimet & Orari", en: "Prices & Hours" },
+        message: {
+          sq: "Sa është çmimi dhe cili është orari?",
+          en: "What are your prices and working hours?",
+        },
+        tone: "neutral",
+      },
+      {
+        id: "urgent",
+        label: { sq: "Dhimbje urgjente", en: "Urgent pain alert" },
+        message: {
+          sq: "Kam dhimbje të fortë dhëmbi dhe ënjtje",
+          en: "I have severe tooth pain and swelling",
+        },
+        tone: "coral",
+      },
+    ],
     services: [
       {
         id: "cleaning",
@@ -156,11 +200,15 @@ export const CLINICS: Record<string, ClinicConfig> = {
         keywords: ["implant", "implante", "implantologji", "kuror", "crown"],
       },
     ],
-  },
-  "vita-smile": {
+  }),
+  "vita-smile": normalizeDemoLeadInput({
     slug: "vita-smile",
+    demoType: "whatsapp-booking",
+    sector: "dental",
+    listedInSwitcher: true,
     name: "Vita Smile Dental Studio",
     shortName: "Vita Smile",
+    country: "XK",
     city: "Prishtinë",
     address: "Lagjja Pejton, Rr. Pashko Vasa, Prishtinë",
     phoneDisplay: "+383 44 987 654",
@@ -171,6 +219,7 @@ export const CLINICS: Record<string, ClinicConfig> = {
     closeHour: 18,
     saturdayCloseHour: 14,
     slotStepMin: 30,
+    escalationMode: "clinical-urgent",
     hoursLabel: {
       sq: "Hënë–Premte 09:00–18:00 · Shtunë 09:00–14:00 · Diel mbyllur",
       en: "Mon–Fri 09:00–18:00 · Sat 09:00–14:00 · Sun closed",
@@ -183,6 +232,44 @@ export const CLINICS: Record<string, ClinicConfig> = {
       sq: "Shembull i konfigurimit për një klinikë të dytë, orari dhe çmimet përshtaten sipas klinikës.",
       en: "Second clinic preset, schedule & pricing adapt to each clinic in minutes.",
     },
+    scenarios: [
+      {
+        id: "book",
+        label: { sq: "Rezervo pastrim", en: "Book cleaning" },
+        message: {
+          sq: "Dua termin për pastrim dhëmbësh",
+          en: "I want to book teeth cleaning",
+        },
+        tone: "emerald",
+      },
+      {
+        id: "conflict",
+        label: { sq: "Provo orar të zënë (10:00)", en: "Test busy slot (10:00)" },
+        message: {
+          sq: "Dua pastrim dhëmbësh më {busyDateKey} në 10:00",
+          en: "I want teeth cleaning on {busyDateKey} at 10:00",
+        },
+        tone: "neutral",
+      },
+      {
+        id: "prices",
+        label: { sq: "Çmimet & Orari", en: "Prices & Hours" },
+        message: {
+          sq: "Sa është çmimi dhe cili është orari?",
+          en: "What are your prices and working hours?",
+        },
+        tone: "neutral",
+      },
+      {
+        id: "urgent",
+        label: { sq: "Dhimbje urgjente", en: "Urgent pain alert" },
+        message: {
+          sq: "Kam dhimbje të fortë dhëmbi dhe ënjtje",
+          en: "I have severe tooth pain and swelling",
+        },
+        tone: "coral",
+      },
+    ],
     services: [
       {
         id: "cleaning",
@@ -241,15 +328,28 @@ export const CLINICS: Record<string, ClinicConfig> = {
         keywords: ["zbardhim", "whitening", "led", "white"],
       },
     ],
-  },
+  }),
 };
 
-export function getClinicConfig(slug: string): ClinicConfig | null {
+export const CLINICS: Record<string, DemoConfig> = {
+  ...BUILTIN_CLINICS,
+  ...GENERATED_DEMOS,
+};
+
+export function getClinicConfig(slug: string): DemoConfig | null {
   return CLINICS[slug.trim().toLowerCase()] ?? null;
 }
 
-export function listClinics(): ClinicConfig[] {
+export const getDemoConfig = getClinicConfig;
+
+export function listClinics(): DemoConfig[] {
   return Object.values(CLINICS);
+}
+
+export const listDemos = listClinics;
+
+export function listPublicClinics(): DemoConfig[] {
+  return Object.values(CLINICS).filter((c) => c.listedInSwitcher);
 }
 
 export function formatDateKey(date: Date): string {
@@ -260,7 +360,7 @@ export function formatDateKey(date: Date): string {
 }
 
 export function getUpcomingWorkingDates(
-  clinic: ClinicConfig,
+  clinic: DemoConfig,
   baseDate: Date = new Date(),
   count = 4,
 ): string[] {
@@ -282,7 +382,7 @@ export function getUpcomingWorkingDates(
   return results;
 }
 
-export function getCandidateTimeSlots(clinic: ClinicConfig, dateKey: string): string[] {
+export function getCandidateTimeSlots(clinic: DemoConfig, dateKey: string): string[] {
   const parsed = new Date(`${dateKey}T12:00:00Z`);
   if (Number.isNaN(parsed.getTime())) {
     return [];

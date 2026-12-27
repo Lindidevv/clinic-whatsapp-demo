@@ -2,6 +2,7 @@ import {
   type ClinicConfig,
   type ClinicService,
   type Lang,
+  formatMoney,
   getCandidateTimeSlots,
   getUpcomingWorkingDates,
 } from "@/config/clinics";
@@ -78,16 +79,20 @@ export class BookingToolExecutor {
   listServices(lang: Lang) {
     return {
       clinicName: this.clinic.name,
+      businessName: this.clinic.name,
       city: this.clinic.city,
       address: this.clinic.address,
       phone: this.clinic.phoneDisplay,
+      currency: this.clinic.currency,
       hours: this.clinic.hoursLabel[lang],
       disclaimer: this.clinic.demoDisclaimer[lang],
       services: this.clinic.services.map((s) => ({
         id: s.id,
         name: s.name[lang],
         durationMin: s.durationMin,
+        price: s.price,
         priceEur: s.priceEur,
+        priceFormatted: formatMoney(s.price, this.clinic.currency, s.priceLabel, lang),
         summary: s.summary[lang],
       })),
     };
@@ -178,11 +183,11 @@ export class BookingToolExecutor {
     }
 
     const lang = input.lang ?? this.clinic.defaultLang;
-    const doctorIndex =
+    const staffList = this.clinic.staff.length > 0 ? this.clinic.staff : this.clinic.doctors;
+    const staffIndex =
       Math.abs(input.timeSlot.charCodeAt(0) + input.timeSlot.charCodeAt(3)) %
-      this.clinic.doctors.length;
-    const doctorName =
-      this.clinic.doctors[doctorIndex] ?? this.clinic.doctors[0] ?? "Dr. Arbër Hoxha";
+      Math.max(1, staffList.length);
+    const doctorName = staffList[staffIndex] ?? staffList[0] ?? `${this.clinic.shortName} Team`;
 
     const created = await this.store.createAppointment({
       sessionId: this.sessionId,
@@ -251,10 +256,11 @@ export class BookingToolExecutor {
     patientName?: string;
     patientPhone?: string;
   }): Promise<StoredHandoff> {
+    const defaultCustomerLabel = `${this.clinic.terminology.customer[this.clinic.defaultLang]} WhatsApp`;
     return this.store.createHandoff({
       sessionId: this.sessionId,
       clinicSlug: this.clinic.slug,
-      patientName: input.patientName?.trim() || "Pacient WhatsApp",
+      patientName: input.patientName?.trim() || defaultCustomerLabel,
       patientPhone: input.patientPhone?.trim() || this.defaultPhone,
       reason: input.reason.trim(),
       severity: input.severity,

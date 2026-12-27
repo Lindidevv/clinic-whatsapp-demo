@@ -73,8 +73,8 @@ export function WhatsAppStatusModal({
                     ? "I lidhur dhe aktiv për mesazhe reale"
                     : "Connected and active for real WhatsApp messages"
                   : lang === "sq"
-                    ? "Webhook gati, lidhet me numrin e klinikës brenda 10 minutash"
-                    : "Webhook ready, connects to any clinic's WhatsApp number in 10 minutes"}
+                    ? "Webhook gati, lidhet me numrin e biznesit brenda 10 minutash"
+                    : "Webhook ready, connects to any business WhatsApp number in 10 minutes"}
               </p>
             </div>
           </div>
@@ -131,8 +131,8 @@ export function WhatsAppStatusModal({
           <div className="rounded-xl border border-[#ECF5F1]/8 bg-[#0E1513] px-3.5 py-3 text-[12px] text-[#B7C6C0]">
             <p className="font-semibold text-[#F6F4EE]">
               {lang === "sq"
-                ? "Si lidhet me numrin real të klinikës (€0/muaj):"
-                : "Connect a real clinic number in 3 steps (€0/mo):"}
+                ? "Si lidhet me numrin real në WhatsApp (€0/muaj):"
+                : "Connect a real business number in 3 steps ($0/mo):"}
             </p>
             <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[12px]">
               <li>

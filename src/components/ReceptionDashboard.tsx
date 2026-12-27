@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import {
   AlertTriangle,
+  Briefcase,
   CalendarCheck2,
   CalendarClock,
   CheckCircle2,
@@ -12,7 +13,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import type { ClinicConfig, Lang } from "@/config/clinics";
+import { type ClinicConfig, type ClinicService, type Lang, formatMoney } from "@/config/clinics";
 import type { StoredAppointment, StoredHandoff } from "@/lib/store/types";
 import { CountUpMetric } from "./CountUpMetric";
 
@@ -68,10 +69,10 @@ export function ReceptionDashboard({
   onAcknowledgeHandoff,
   onQuickBookSlot,
 }: ReceptionDashboardProps) {
-  const servicePriceMap = useMemo(() => {
-    const map = new Map<string, number>();
+  const serviceMap = useMemo(() => {
+    const map = new Map<string, ClinicService>();
     for (const s of clinic.services) {
-      map.set(s.id, s.priceEur);
+      map.set(s.id, s);
     }
     return map;
   }, [clinic.services]);
@@ -81,14 +82,19 @@ export function ReceptionDashboard({
     [appointments],
   );
 
-  const totalBookedValueEur = useMemo(
+  const defaultServicePrice = clinic.services[0]?.price ?? 0;
+
+  const totalBookedValue = useMemo(
     () =>
       activeAppointments.reduce(
-        (sum, apt) => sum + (servicePriceMap.get(apt.serviceId) ?? 35),
+        (sum, apt) => sum + (serviceMap.get(apt.serviceId)?.price ?? defaultServicePrice),
         0,
       ),
-    [activeAppointments, servicePriceMap],
+    [activeAppointments, serviceMap, defaultServicePrice],
   );
+
+  const isClinical = clinic.escalationMode === "clinical-urgent";
+  const StaffIcon = isClinical ? Stethoscope : Briefcase;
 
   const daySlots = slotsByDate[selectedDate] ?? [];
 
@@ -120,7 +126,7 @@ export function ReceptionDashboard({
           <span className="flex h-5 w-5 items-center justify-center rounded-md border border-[#D9B97E]/35 bg-[#D9B97E]/15 text-[#EBD09B]">
             <CalendarCheck2 className="h-3 w-3" aria-hidden="true" />
           </span>
-          <span>{lang === "sq" ? "2. Kalendari live i klinikës" : "2. Live Clinic Desk"}</span>
+          <span>2. {clinic.terminology.deskTitle[lang]}</span>
         </div>
         <span className="text-[11px] text-[#8FA59D]">
           {lang === "sq" ? "Përditësohet automatikisht" : "Updates automatically"}
@@ -128,10 +134,10 @@ export function ReceptionDashboard({
       </div>
 
       <section
-        aria-label={lang === "sq" ? "Kalendari live i recepsionit" : "Live Clinic Reception Desk"}
+        aria-label={clinic.terminology.deskTitle[lang]}
         className="flex h-[565px] lg:h-[572px] flex-col overflow-hidden rounded-[28px] border border-[#ECF5F1]/12 bg-[#0F1715] shadow-[0_32px_74px_-24px_rgba(0,0,0,0.82)]"
       >
-        {/* Top Clinic Desk Header */}
+        {/* Top Desk Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ECF5F1]/8 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/12 text-emerald-300">
@@ -139,12 +145,12 @@ export function ReceptionDashboard({
             </span>
             <div>
               <h2 className="text-[15px] font-semibold tracking-tight text-[#F6F4EE]">
-                {lang === "sq" ? "Recepsioni Live" : "Live Reception Desk"} · {clinic.shortName}
+                {clinic.terminology.deskTitle[lang]} · {clinic.shortName}
               </h2>
               <p className="text-[12px] text-[#9BB0A8]">
                 {lang === "sq"
-                  ? "Termine të konfirmuara dhe orare të lira në kohë reale"
-                  : "Confirmed visits and open chairs updated in real time"}
+                  ? "Rezervime të konfirmuara dhe orare të lira në kohë reale"
+                  : "Confirmed bookings and open times updated in real time"}
               </p>
             </div>
           </div>
@@ -167,10 +173,10 @@ export function ReceptionDashboard({
           </div>
           <div className="px-4 py-2.5">
             <p className="text-[11px] font-medium text-[#8FA59D]">
-              {lang === "sq" ? "Vlera shembull" : "Sample Value"}
+              {lang === "sq" ? "Vlera shembull" : "Booked Value"}
             </p>
             <p className="mt-0.5 text-[18px] font-semibold text-[#EBD09B]">
-              <CountUpMetric value={totalBookedValueEur} prefix="€" />
+              <CountUpMetric value={Math.round(totalBookedValue)} prefix={clinic.currency.symbol} />
             </p>
           </div>
           <div className="px-4 py-2.5">
@@ -205,8 +211,8 @@ export function ReceptionDashboard({
                   <AlertTriangle className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
                   <span>
                     {lang === "sq"
-                      ? `Njoftim urgjent për recepsionin (${openHandoffs.length} aktiv)`
-                      : `Receptionist Escalation Queue (${openHandoffs.length} open)`}
+                      ? `Njoftim urgjent për ekipin (${openHandoffs.length} aktiv)`
+                      : `Priority Team Escalations (${openHandoffs.length} open)`}
                   </span>
                 </div>
               </div>
@@ -320,7 +326,15 @@ export function ReceptionDashboard({
                   {dayAppointments.map((apt) => {
                     const isHighlighted = apt.id === highlightedAppointmentId;
                     const isRescheduled = apt.status === "rescheduled";
-                    const samplePrice = servicePriceMap.get(apt.serviceId) ?? 35;
+                    const matchedService = serviceMap.get(apt.serviceId);
+                    const formattedPrice = matchedService
+                      ? formatMoney(
+                          matchedService.price,
+                          clinic.currency,
+                          matchedService.priceLabel,
+                          lang,
+                        )
+                      : formatMoney(defaultServicePrice, clinic.currency, undefined, lang);
 
                     return (
                       <motion.div
@@ -371,7 +385,7 @@ export function ReceptionDashboard({
                               </div>
                               <p className="mt-0.5 truncate text-[12px] text-[#B6C7C0]">
                                 {apt.serviceLabel} ·{" "}
-                                <span className="font-mono text-[#EBD09B]">€{samplePrice}</span>
+                                <span className="font-mono text-[#EBD09B]">{formattedPrice}</span>
                               </p>
                             </div>
                           </div>
@@ -395,7 +409,7 @@ export function ReceptionDashboard({
                                   : "Confirmed"}
                             </span>
                             <span className="inline-flex items-center gap-1 text-[11px] text-[#D9B97E]">
-                              <Stethoscope className="h-3 w-3" aria-hidden="true" />
+                              <StaffIcon className="h-3 w-3" aria-hidden="true" />
                               {apt.doctorName}
                             </span>
                           </div>

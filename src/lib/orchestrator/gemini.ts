@@ -31,7 +31,7 @@ interface GeminiApiResponse {
 const TOOL_DECLARATIONS = [
   {
     name: "list_services",
-    description: "Returns the clinic's service catalog, sample prices in EUR, hours, and address.",
+    description: "Returns the business's service catalog, pricing in local currency, hours, and address.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -41,7 +41,7 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: "get_available_slots",
-    description: "Lists open unbooked appointment slots for upcoming clinic working days.",
+    description: "Lists open unbooked slots for upcoming working days.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -51,7 +51,7 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: "book_appointment",
-    description: "Atomically books an appointment into a verified open slot.",
+    description: "Atomically books an appointment or consultation into a verified open slot.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -65,7 +65,7 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: "reschedule_appointment",
-    description: "Moves the patient's active appointment to a verified open date and time.",
+    description: "Moves the customer's active booking to a verified open date and time.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -77,7 +77,7 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: "cancel_appointment",
-    description: "Cancels the patient's active appointment and frees the slot.",
+    description: "Cancels the customer's active booking and frees the slot.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -88,7 +88,7 @@ const TOOL_DECLARATIONS = [
   {
     name: "escalate_to_receptionist",
     description:
-      "Immediately alerts the human clinic reception desk for urgent symptoms (pain, swelling, bleeding) or requests to talk to a human.",
+      "Immediately alerts the human team desk for urgent issues or explicit requests to talk to a human.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -101,21 +101,28 @@ const TOOL_DECLARATIONS = [
 ];
 
 function buildSystemInstruction(ctx: GeminiCallContext): string {
+  const isClinical = ctx.clinic.escalationMode === "clinical-urgent";
+  const safetyRule = isClinical
+    ? `CRITICAL SAFETY: If the patient mentions tooth pain, swelling, bleeding, infection, or emergency, NEVER diagnose or recommend medication (no ibuprofen/paracetamol/antibiotics). Immediately call escalate_to_receptionist with severity="urgent" and reassure them reception was alerted.`
+    : `PRIORITY ESCALATION: If the ${ctx.clinic.terminology.customer.en.toLowerCase()} has an urgent request or asks for a human ${ctx.clinic.terminology.staff.en.toLowerCase()}, immediately call escalate_to_receptionist with severity="urgent" and reassure them the team was alerted.`;
+
   return [
-    `You are the 24/7 WhatsApp booking assistant for ${ctx.clinic.name} (${ctx.clinic.city}).`,
-    `Always reply in ${ctx.lang === "sq" ? "Albanian (Shqip)" : "English"} matching the patient's language.`,
+    `You are the 24/7 WhatsApp assistant for ${ctx.clinic.name} (${ctx.clinic.city}, sector: ${ctx.clinic.sector}).`,
+    `Always reply in ${ctx.lang === "sq" ? "Albanian (Shqip)" : "English"} matching the customer's language.`,
+    `Use ${ctx.clinic.currency.code} (${ctx.clinic.currency.symbol}) when mentioning prices — never switch currencies.`,
     `Keep replies concise and natural for WhatsApp (2 to 5 short lines, no markdown headers).`,
-    `Never invent slots, doctors, or prices. Always call tools before confirming availability, booking, rescheduling, cancelling, or sharing prices.`,
-    `CRITICAL SAFETY: If the patient mentions tooth pain, swelling, bleeding, infection, or emergency, NEVER diagnose or recommend medication (no ibuprofen/paracetamol/antibiotics). Immediately call escalate_to_receptionist with severity="urgent" and reassure them reception was alerted.`,
-    `Always collect a patient's full name before calling book_appointment.`,
+    `Never invent slots, staff names, or prices. Always call tools before confirming availability, booking, rescheduling, cancelling, or sharing prices.`,
+    safetyRule,
+    `Always collect a full name before calling book_appointment.`,
   ].join("\n");
 }
 
 function deriveQuickRepliesFromTool(
   lastToolName: string | null,
   lastToolResult: Record<string, unknown> | null,
-  lang: "sq" | "en",
+  ctx: GeminiCallContext,
 ): QuickReply[] {
+  const lang = ctx.lang;
   if (
     lastToolName === "get_available_slots" &&
     lastToolResult &&
@@ -143,15 +150,25 @@ function deriveQuickRepliesFromTool(
     }));
   }
 
+  const first = ctx.clinic.services[0];
+  const serviceName = first?.name[lang] ?? ctx.clinic.terminology.bookingNoun[lang];
   if (lang === "en") {
     return [
-      { id: "gm-book", title: "Book cleaning", payload: "I want to book teeth cleaning" },
-      { id: "gm-prices", title: "Prices & hours", payload: "What are your prices and working hours?" },
+      {
+        id: "gm-book",
+        title: `Book ${serviceName}`.slice(0, 20),
+        payload: `I want to book ${serviceName}`,
+      },
+      { id: "gm-prices", title: "Services & hours", payload: "What are your prices and working hours?" },
     ];
   }
   return [
-    { id: "gm-book", title: "Rezervo pastrim", payload: "Dua termin për pastrim dhëmbësh" },
-    { id: "gm-prices", title: "Çmimet & orari", payload: "Sa kushton pastrimi dhe cili është orari?" },
+    {
+      id: "gm-book",
+      title: `Rezervo ${serviceName}`.slice(0, 20),
+      payload: `Dua ${ctx.clinic.terminology.bookingNoun.sq} për ${serviceName}`,
+    },
+    { id: "gm-prices", title: "Çmimet & orari", payload: "Sa janë çmimet dhe cili është orari?" },
   ];
 }
 
@@ -202,7 +219,7 @@ export async function callGeminiOrchestrator(
     return {
       reply: mutationFallbackReply,
       lang: ctx.lang,
-      quickReplies: deriveQuickRepliesFromTool(lastToolName, lastToolResult, ctx.lang),
+      quickReplies: deriveQuickRepliesFromTool(lastToolName, lastToolResult, ctx),
       pipelineTrace: trace,
       engineUsed: "gemini",
     };
@@ -278,7 +295,7 @@ export async function callGeminiOrchestrator(
       return {
         reply: replyText,
         lang: ctx.lang,
-        quickReplies: deriveQuickRepliesFromTool(lastToolName, lastToolResult, ctx.lang),
+        quickReplies: deriveQuickRepliesFromTool(lastToolName, lastToolResult, ctx),
         pipelineTrace: trace,
         engineUsed: "gemini",
       };

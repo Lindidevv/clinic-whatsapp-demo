@@ -17,9 +17,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "EDS Dental Clinic | 24/7 WhatsApp Booking Live Demo",
+  title: "24/7 WhatsApp & Client Automation Live Demo",
   description:
-    "Interactive 2-minute WhatsApp booking demo for dental clinics. Watch patient messages lock live onto the reception calendar in Albanian or English.",
+    "Interactive live demo for 24/7 WhatsApp booking, ordering, websites, and client intake automation in Albanian and English.",
 };
 
 export default function RootLayout({

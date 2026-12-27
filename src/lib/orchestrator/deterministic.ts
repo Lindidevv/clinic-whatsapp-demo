@@ -2,8 +2,10 @@ import {
   type ClinicConfig,
   type ClinicService,
   type Lang,
+  formatMoney,
   getUpcomingWorkingDates,
 } from "@/config/clinics";
+import { getCountryDefaults } from "@/config/demo-schema";
 import type { AvailableSlot, BookingToolExecutor } from "@/lib/booking/tools";
 import type {
   ClinicStore,
@@ -15,25 +17,28 @@ import type {
 import type { OrchestratorOutput } from "./types";
 
 const ALBANIAN_MARKERS =
-  /(?<![\p{L}\p{N}])(dua|du|termin|termine|pastrim|dhëmb|dhemb|dhimb|ënjt|enjt|fryrj|gjak|kontroll|mbushje|zbardhim|çmim|cmim|kushto|orar|ndrysho|ndryshoj|anulo|anuloj|nesër|neser|sot|faleminderit|përshëndetje|pershendetje|emri|recepsion|urgjent|emergjenc|mjek|shërbim|sherbim|adres|konsult)/iu;
+  /(?<![\p{L}\p{N}])(dua|du|termin|termine|pastrim|dhëmb|dhemb|dhimb|ënjt|enjt|fryrj|gjak|kontroll|mbushje|zbardhim|çmim|cmim|kushto|orar|ndrysho|ndryshoj|anulo|anuloj|nesër|neser|sot|faleminderit|përshëndetje|pershendetje|emri|recepsion|urgjent|emergjenc|mjek|shërbim|sherbim|adres|konsult|këshilltar|keshilltar|agjent|porosi|menu|vizit|pronë|prone)/iu;
 
 const ENGLISH_MARKERS =
-  /(?<![\p{L}\p{N}])(book|booking|appointment|cleaning|checkup|filling|whitening|implant|price|prices|pricing|cost|hours|open|reschedule|cancel|tomorrow|today|severe|toothache|pain|swoll|swell|bleed|urgent|emergenc|infect|abscess|hurt|receptionist|human|hello|hi|please|want|need|what|when|my\s+name|no\s+thanks|never\s+mind)/iu;
+  /(?<![\p{L}\p{N}])(book|booking|appointment|consultation|viewing|session|cleaning|checkup|filling|whitening|implant|price|prices|pricing|cost|fee|fees|package|packages|hours|open|reschedule|cancel|tomorrow|today|severe|toothache|pain|swoll|swell|bleed|urgent|emergenc|infect|abscess|hurt|receptionist|advisor|agent|human|staff|hello|hi|please|want|need|what|when|my\s+name|no\s+thanks|never\s+mind)/iu;
 
 const URGENT_SYMPTOM_REGEX =
   /(?<![\p{L}\p{N}])(dhimb|dhemb|ënjt|enjt|fryrj|gjak|urgjent|emergjenc|absces|infeksion|qelb|temperatur|thyer|toothache|pain|swoll|swell|bleed|urgent|emergenc|abscess|infect|hurt|broken\s+tooth|knocked\s+out)/iu;
 
+const PRIORITY_URGENT_REGEX =
+  /(?<![\p{L}\p{N}])(urgjent|emergjenc|menjëherë|menjehere|urgent|asap|right\s+away|immediately|deadline|emergency)/iu;
+
 const HUMAN_HANDOFF_REGEX =
-  /(?<![\p{L}\p{N}])(recepsion|njeri|operator|fol\s+me|flas\s+me|receptionist|speak\s+to\s+(?:a\s+)?(?:human|person|staff|doctor)|real\s+person)/iu;
+  /(?<![\p{L}\p{N}])(recepsion|njeri|operator|këshilltar|keshilltar|agjent|staf|fol\s+me|flas\s+me|receptionist|speak\s+(?:to|with)\s+(?:a\s+|an\s+)?(?:human|person|staff|doctor|advisor|agent|team)|real\s+person)/iu;
 
 const FAQ_REGEX =
-  /(?<![\p{L}\p{N}])(çmim|cmim|kushto|sa\s+është|sa\s+eshte|orar|kur\s+jeni|adres|ku\s+gjend|shërbim|sherbim|price|pricing|cost|how\s+much|hours|schedule|address|location|where\s+are\s+you|services)/iu;
+  /(?<![\p{L}\p{N}])(çmim|cmim|kushto|sa\s+është|sa\s+eshte|orar|kur\s+jeni|adres|ku\s+gjend|shërbim|sherbim|pako|menu|price|pricing|cost|fee|fees|package|packages|how\s+much|hours|schedule|address|location|where\s+are\s+you|services|offers|menu)/iu;
 
 const CANCEL_REGEX = /(?<![\p{L}\p{N}])(anulo|fshij|cancel)/iu;
 const RESCHEDULE_REGEX =
-  /(?<![\p{L}\p{N}])(ndrysho|shtyj|ndërro|nderro|reschedule|move\s+(?:my\s+)?appointment|change\s+(?:my\s+)?(?:time|appointment|slot))/iu;
+  /(?<![\p{L}\p{N}])(ndrysho|shtyj|ndërro|nderro|reschedule|move\s+(?:my\s+)?(?:appointment|booking|consultation|viewing)|change\s+(?:my\s+)?(?:time|appointment|booking|slot))/iu;
 const BOOK_REGEX =
-  /(?<![\p{L}\p{N}])(rezervo|rezervim|termin|cakto|dua\s+të|dua\s+nje|dua\s+një|book|booking|schedule|appointment|visit)/iu;
+  /(?<![\p{L}\p{N}])(rezervo|rezervim|termin|cakto|konsult|dua\s+të|dua\s+nje|dua\s+një|book|booking|schedule|appointment|consultation|viewing|visit)/iu;
 
 const DECLINE_OR_FILLER_REGEX =
   /^(?:no|no\s+thanks|nope|never\s*mind|skip|stop|cancel|ok|okay|jo|jo\s+faleminderit|hiç|hic|asgjë|asgje|faleminderit|thanks|thank\s+you|hello|hi|hey|përshëndetje|pershendetje|tung|bye)$/iu;
@@ -154,18 +159,43 @@ function matchServiceFromText(clinic: ClinicConfig, text: string): ClinicService
   return bestService;
 }
 
-function defaultActionQuickReplies(lang: Lang): QuickReply[] {
+function defaultActionQuickReplies(clinic: ClinicConfig, lang: Lang): QuickReply[] {
+  const first = clinic.services[0];
+  if (clinic.sector === "dental") {
+    if (lang === "en") {
+      return [
+        { id: "qr-book", title: "Book cleaning", payload: "I want to book teeth cleaning" },
+        { id: "qr-prices", title: "Prices & hours", payload: "What are your prices and working hours?" },
+        { id: "qr-resched", title: "Reschedule", payload: "I want to reschedule my appointment" },
+      ];
+    }
+    return [
+      { id: "qr-book", title: "Rezervo pastrim", payload: "Dua termin për pastrim dhëmbësh" },
+      { id: "qr-prices", title: "Çmimet & orari", payload: "Sa kushton pastrimi dhe cili është orari?" },
+      { id: "qr-resched", title: "Ndrysho terminin", payload: "Dua ta ndryshoj terminin" },
+    ];
+  }
+
+  const serviceName = first?.name[lang] ?? clinic.terminology.bookingNoun[lang];
   if (lang === "en") {
     return [
-      { id: "qr-book", title: "Book cleaning", payload: "I want to book teeth cleaning" },
-      { id: "qr-prices", title: "Prices & hours", payload: "What are your prices and working hours?" },
-      { id: "qr-resched", title: "Reschedule", payload: "I want to reschedule my appointment" },
+      {
+        id: "qr-book",
+        title: `Book ${serviceName}`.slice(0, 20),
+        payload: `I want to book ${serviceName}`,
+      },
+      { id: "qr-prices", title: "Services & hours", payload: "What are your prices and working hours?" },
+      { id: "qr-resched", title: "Reschedule", payload: "I want to reschedule my booking" },
     ];
   }
   return [
-    { id: "qr-book", title: "Rezervo pastrim", payload: "Dua termin për pastrim dhëmbësh" },
-    { id: "qr-prices", title: "Çmimet & orari", payload: "Sa kushton pastrimi dhe cili është orari?" },
-    { id: "qr-resched", title: "Ndrysho terminin", payload: "Dua ta ndryshoj terminin" },
+    {
+      id: "qr-book",
+      title: `Rezervo ${serviceName}`.slice(0, 20),
+      payload: `Dua ${clinic.terminology.bookingNoun.sq} për ${serviceName}`,
+    },
+    { id: "qr-prices", title: "Çmimet & orari", payload: "Sa janë çmimet dhe cili është orari?" },
+    { id: "qr-resched", title: "Ndrysho orarin", payload: "Dua ta ndryshoj terminin" },
   ];
 }
 
@@ -192,13 +222,22 @@ export async function runDeterministicTurn(params: {
   const upcomingDates = getUpcomingWorkingDates(clinic, new Date(), 4);
   const pending: PendingIntent | null = snapshot.session.pendingIntent;
 
-  // 1. SAFETY FIRST: Urgent clinical symptoms or explicit human handoff
-  if (URGENT_SYMPTOM_REGEX.test(userText) || HUMAN_HANDOFF_REGEX.test(userText)) {
-    const urgent = URGENT_SYMPTOM_REGEX.test(userText);
+  // 1. SAFETY / PRIORITY ESCALATION: Clinical urgent symptoms (clinical sectors) or priority human handoff
+  const isClinical = clinic.escalationMode === "clinical-urgent";
+  const clinicalUrgent = isClinical && URGENT_SYMPTOM_REGEX.test(userText);
+  const priorityUrgent = !isClinical && PRIORITY_URGENT_REGEX.test(userText);
+  const wantsHuman = HUMAN_HANDOFF_REGEX.test(userText);
+
+  if (clinicalUrgent || priorityUrgent || wantsHuman) {
+    const urgent = clinicalUrgent || priorityUrgent;
     trace.push({
       stage: "intent",
       label: "AI Intent",
-      detail: urgent ? "urgent_clinical_handoff" : "receptionist_handoff",
+      detail: clinicalUrgent
+        ? "urgent_clinical_handoff"
+        : urgent
+          ? "priority_team_handoff"
+          : "team_handoff",
       ms: 42,
     });
 
@@ -219,19 +258,29 @@ export async function runDeterministicTurn(params: {
     trace.push({
       stage: "calendar_sync",
       label: "Desk Alert Live",
-      detail: lang === "sq" ? "Recepsioni u njoftua menjëherë" : "Reception desk alerted immediately",
+      detail: lang === "sq" ? "Ekipi u njoftua menjëherë" : "Team desk alerted immediately",
       ms: Math.max(120, Date.now() - startedAt + 115),
     });
 
-    const reply =
-      lang === "sq"
-        ? urgent
+    let reply: string;
+    if (clinicalUrgent) {
+      reply =
+        lang === "sq"
           ? `E kuptoj që keni shqetësim urgjent — nuk jap këshilla mjekësore në chat, por sapo e njoftova recepsionin e ${clinic.name} me prioritet urgjent. Një anëtar i ekipit do t'ju kontaktojë menjëherë ose mund të telefononi direkt në ${clinic.phoneDisplay}.`
-          : `Sapo e kalova bisedën te recepsioni i ${clinic.name}. Një koleg do t'ju përgjigjet së shpejti, ose mund të telefononi në ${clinic.phoneDisplay}.`
-        : urgent
-          ? `I hear that you are experiencing urgent dental symptoms — I cannot provide medical diagnosis or advice over chat, so I have flagged ${clinic.name} reception immediately as urgent. Our team will reach out right away, or you can call ${clinic.phoneDisplay}.`
-          : `I have routed your conversation to the ${clinic.name} reception desk. A team member will reply shortly, or you can call ${clinic.phoneDisplay}.`;
+          : `I hear that you are experiencing urgent dental symptoms — I cannot provide medical diagnosis or advice over chat, so I have flagged ${clinic.name} reception immediately as urgent. Our team will reach out right away, or you can call ${clinic.phoneDisplay}.`;
+    } else if (urgent) {
+      reply =
+        lang === "sq"
+          ? `Sapo e shënova kërkesën tuaj me prioritet të lartë te ekipi i ${clinic.name}. Një ${clinic.terminology.staff.sq.toLowerCase()} do t'ju kontaktojë menjëherë, ose mund të telefononi në ${clinic.phoneDisplay}.`
+          : `I have flagged your request as high priority for the ${clinic.name} team. A ${clinic.terminology.staff.en.toLowerCase()} will reach out right away, or you can call ${clinic.phoneDisplay}.`;
+    } else {
+      reply =
+        lang === "sq"
+          ? `Sapo e kalova bisedën te ekipi i ${clinic.name}. Një koleg do t'ju përgjigjet së shpejti, ose mund të telefononi në ${clinic.phoneDisplay}.`
+          : `I have routed your conversation to the ${clinic.name} team. A team member will reply shortly, or you can call ${clinic.phoneDisplay}.`;
+    }
 
+    const followUpService = clinic.services[1] ?? clinic.services[0]!;
     return {
       reply,
       lang,
@@ -239,7 +288,10 @@ export async function runDeterministicTurn(params: {
         {
           id: "qr-after-urgent-book",
           title: lang === "sq" ? "Shiko oraret e lira" : "View open slots",
-          payload: lang === "sq" ? "Dua kontrollë stomatologjike" : "Book a dental checkup",
+          payload:
+            lang === "sq"
+              ? `Dua ${clinic.terminology.bookingNoun.sq} për ${followUpService.name.sq}`
+              : `Book ${followUpService.name.en}`,
         },
         {
           id: "qr-after-urgent-hours",
@@ -282,7 +334,7 @@ export async function runDeterministicTurn(params: {
     return {
       reply,
       lang,
-      quickReplies: defaultActionQuickReplies(lang),
+      quickReplies: defaultActionQuickReplies(clinic, lang),
       pipelineTrace: trace,
       engineUsed: "deterministic",
     };
@@ -303,7 +355,7 @@ export async function runDeterministicTurn(params: {
     return {
       reply,
       lang,
-      quickReplies: defaultActionQuickReplies(lang),
+      quickReplies: defaultActionQuickReplies(clinic, lang),
       pipelineTrace: trace,
       engineUsed: "deterministic",
     };
@@ -313,7 +365,7 @@ export async function runDeterministicTurn(params: {
   const explicitTime = extractTimeSlot(userText);
   const explicitDate = extractDateKey(userText, upcomingDates);
   if (FAQ_REGEX.test(userText) && !explicitTime && !RESCHEDULE_REGEX.test(userText)) {
-    trace.push({ stage: "intent", label: "AI Intent", detail: "clinic_faq_prices_hours", ms: 34 });
+    trace.push({ stage: "intent", label: "AI Intent", detail: "business_faq_prices_hours", ms: 34 });
     const catalog = tools.listServices(lang);
     await store.updateSession(snapshot.session.id, { lang });
 
@@ -331,13 +383,13 @@ export async function runDeterministicTurn(params: {
     });
 
     const lines = catalog.services
-      .map((s) => `• ${s.name}: €${s.priceEur} (${s.durationMin} min)`)
+      .map((s) => `• ${s.name}: ${s.priceFormatted} (${s.durationMin} min)`)
       .join("\n");
 
     const reply =
       lang === "sq"
-        ? `Shërbimet dhe çmimet shembull në ${clinic.name}:\n${lines}\n\nOrari: ${catalog.hours}\nAdresa: ${catalog.address}\n\nDëshironi të rezervoni një termin?`
-        : `Sample services & pricing at ${clinic.name}:\n${lines}\n\nHours: ${catalog.hours}\nAddress: ${catalog.address}\n\nWould you like to book a slot?`;
+        ? `Shërbimet dhe çmimet në ${clinic.name}:\n${lines}\n\nOrari: ${catalog.hours}\nAdresa: ${catalog.address}\n\nDëshironi të rezervoni një ${clinic.terminology.bookingNoun.sq}?`
+        : `Services & pricing at ${clinic.name}:\n${lines}\n\nHours: ${catalog.hours}\nAddress: ${catalog.address}\n\nWould you like to book a ${clinic.terminology.bookingNoun.en}?`;
 
     return {
       reply,
@@ -400,7 +452,7 @@ export async function runDeterministicTurn(params: {
         return {
           reply,
           lang,
-          quickReplies: defaultActionQuickReplies(lang),
+          quickReplies: defaultActionQuickReplies(clinic, lang),
           pipelineTrace: trace,
           engineUsed: "deterministic",
         };
@@ -562,10 +614,12 @@ export async function runDeterministicTurn(params: {
             ms: Math.max(135, Date.now() - startedAt + 125),
           });
 
+          const priceFormatted = formatMoney(service.price, clinic.currency, service.priceLabel, lang);
+          const staffHeading = clinic.terminology.staff[lang];
           const reply =
             lang === "sq"
-              ? `Termini u konfirmua për ${booked.appointment.patientName}.\n• Shërbimi: ${booked.appointment.serviceLabel} (€${service.priceEur})\n• Data & ora: ${booked.appointment.dateKey} në ${booked.appointment.timeSlot}\n• Mjeku: ${booked.appointment.doctorName}\n\nNëse keni nevojë ta ndryshoni ose anuloni, mjafton të shkruani këtu.`
-              : `Appointment confirmed for ${booked.appointment.patientName}.\n• Service: ${booked.appointment.serviceLabel} (€${service.priceEur})\n• Date & time: ${booked.appointment.dateKey} at ${booked.appointment.timeSlot}\n• Doctor: ${booked.appointment.doctorName}\n\nReply anytime here if you need to reschedule or cancel.`;
+              ? `Termini u konfirmua për ${booked.appointment.patientName}.\n• Shërbimi: ${booked.appointment.serviceLabel} (${priceFormatted})\n• Data & ora: ${booked.appointment.dateKey} në ${booked.appointment.timeSlot}\n• ${staffHeading}: ${booked.appointment.doctorName}\n\nNëse keni nevojë ta ndryshoni ose anuloni, mjafton të shkruani këtu.`
+              : `Confirmed for ${booked.appointment.patientName}.\n• Service: ${booked.appointment.serviceLabel} (${priceFormatted})\n• Date & time: ${booked.appointment.dateKey} at ${booked.appointment.timeSlot}\n• ${staffHeading}: ${booked.appointment.doctorName}\n\nReply anytime here if you need to reschedule or cancel.`;
 
           return {
             reply,
@@ -639,13 +693,21 @@ export async function runDeterministicTurn(params: {
           ? `Shkëlqyeshëm — orari ${timeSlot} më ${dateKey} për ${service.name.sq} është i lirë. Si është emri dhe mbiemri juaj për ta konfirmuar?`
           : `Great — ${timeSlot} on ${dateKey} for ${service.name.en} is available. What is your full name so I can confirm it?`;
 
+      const countryDefaults = getCountryDefaults(clinic.country);
+      const suggestedNames =
+        clinic.country === "XK"
+          ? ["Lindi Sylqa", "Elira Krasniqi"]
+          : (clinic.sampleSeed?.customers?.map((c) => c.name) ??
+              countryDefaults.sampleCustomers.map((c) => c.name));
+
       return {
         reply,
         lang,
-        quickReplies: [
-          { id: "qr-name-1", title: "Lindi Sylqa", payload: "Lindi Sylqa" },
-          { id: "qr-name-2", title: "Elira Krasniqi", payload: "Elira Krasniqi" },
-        ],
+        quickReplies: suggestedNames.slice(0, 2).map((name, idx) => ({
+          id: `qr-name-${idx + 1}`,
+          title: name.slice(0, 20),
+          payload: name,
+        })),
         pipelineTrace: trace,
         engineUsed: "deterministic",
       };
@@ -684,11 +746,12 @@ export async function runDeterministicTurn(params: {
       .slice(0, 3)
       .map((s) => `${s.dateKey} at ${s.timeSlot}`)
       .join(", ");
+    const servicePriceFormatted = formatMoney(service.price, clinic.currency, service.priceLabel, lang);
 
     const reply =
       lang === "sq"
-        ? `Për ${service.name.sq} (${service.durationMin} min, €${service.priceEur}) kemi këto orare të lira: ${slotListText}. Cilin preferoni?`
-        : `For ${service.name.en} (${service.durationMin} min, €${service.priceEur}), these slots are open: ${slotListEn}. Which one works best?`;
+        ? `Për ${service.name.sq} (${service.durationMin} min, ${servicePriceFormatted}) kemi këto orare të lira: ${slotListText}. Cilin preferoni?`
+        : `For ${service.name.en} (${service.durationMin} min, ${servicePriceFormatted}), these slots are open: ${slotListEn}. Which one works best?`;
 
     return {
       reply,
@@ -702,18 +765,18 @@ export async function runDeterministicTurn(params: {
   // 6. GENERAL GREETING / FALLBACK
   await store.updateSession(snapshot.session.id, { lang });
   trace.push({ stage: "intent", label: "AI Intent", detail: "general_greeting", ms: 32 });
-  trace.push({ stage: "tool_exec", label: "clinic_info", detail: clinic.shortName, ms: 58 });
+  trace.push({ stage: "tool_exec", label: "business_info", detail: clinic.shortName, ms: 58 });
   trace.push({ stage: "calendar_sync", label: "Ready", detail: "24/7 desk active", ms: 82 });
 
   const reply =
     lang === "sq"
-      ? `Përshëndetje nga ${clinic.name}. Mund të rezervoni termin brenda 30 sekondash, të ndryshoni një termin ekzistues, ose të shihni çmimet dhe orarin. Çfarë dëshironi të bëni?`
-      : `Hello from ${clinic.name}. You can book an appointment in 30 seconds, reschedule an existing visit, or check sample prices and hours. How can I help?`;
+      ? `Përshëndetje nga ${clinic.name}. Mund të rezervoni ${clinic.terminology.bookingNoun.sq} brenda 30 sekondash, të ndryshoni një orar ekzistues, ose të shihni çmimet dhe orarin. Çfarë dëshironi të bëni?`
+      : `Hello from ${clinic.name}. You can schedule a ${clinic.terminology.bookingNoun.en} in 30 seconds, reschedule an existing booking, or check services and hours. How can I help?`;
 
   return {
     reply,
     lang,
-    quickReplies: defaultActionQuickReplies(lang),
+    quickReplies: defaultActionQuickReplies(clinic, lang),
     pipelineTrace: trace,
     engineUsed: "deterministic",
   };

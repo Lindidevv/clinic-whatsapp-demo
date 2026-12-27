@@ -5,20 +5,25 @@ import { ArrowRight, CalendarCheck2, Cpu, MessageSquareText, ShieldCheck } from 
 import type { Lang } from "@/config/clinics";
 import type { PipelineStage, PipelineStep } from "@/lib/store/types";
 
+export interface SignalStageConfig {
+  stage: PipelineStage;
+  label: Record<Lang, string>;
+  idleHint: Record<Lang, string>;
+  Icon: typeof MessageSquareText;
+}
+
 interface SignalFibreCanvasProps {
   lang: Lang;
   trace: PipelineStep[];
   pulseKey: number;
   isProcessing: boolean;
   isUrgent?: boolean;
+  stages?: SignalStageConfig[];
+  flowFromLabel?: string;
+  flowToLabel?: Record<Lang, string>;
 }
 
-const STAGES: Array<{
-  stage: PipelineStage;
-  label: Record<Lang, string>;
-  idleHint: Record<Lang, string>;
-  Icon: typeof MessageSquareText;
-}> = [
+const DEFAULT_STAGES: SignalStageConfig[] = [
   {
     stage: "received",
     label: { sq: "Mesazhi hyn", en: "Message In" },
@@ -51,6 +56,9 @@ export function SignalFibreCanvas({
   pulseKey,
   isProcessing,
   isUrgent = false,
+  stages = DEFAULT_STAGES,
+  flowFromLabel = "WhatsApp",
+  flowToLabel = { sq: "Kalendari", en: "Calendar" },
 }: SignalFibreCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [activeStageIdx, setActiveStageIdx] = useState<number>(-1);
@@ -259,13 +267,13 @@ export function SignalFibreCanvas({
 
         {/* Subtle directional flow header */}
         <div className="relative z-10 mb-3 inline-flex items-center gap-1.5 rounded-full border border-[#ECF5F1]/12 bg-[#0C1412]/90 px-3 py-1 text-[11px] font-medium text-[#C5D5CE] backdrop-blur-md">
-          <span>WhatsApp</span>
+          <span>{flowFromLabel}</span>
           <ArrowRight className="h-3 w-3 text-emerald-400" aria-hidden="true" />
-          <span>{lang === "sq" ? "Kalendari" : "Calendar"}</span>
+          <span>{flowToLabel[lang]}</span>
         </div>
 
         <div className="relative z-10 flex w-full flex-col gap-2.5 px-1">
-          {STAGES.map(({ stage, label, idleHint, Icon }, idx) => {
+          {stages.map(({ stage, label, idleHint, Icon }, idx) => {
             const step = traceByStage.get(stage);
             const lit = activeStageIdx >= idx || Boolean(step);
             const isCurrent = activeStageIdx === idx && (isProcessing || pulseKey > 0);
@@ -338,7 +346,7 @@ export function SignalFibreCanvas({
 
       {/* Mobile compact horizontal flow pill */}
       <div className="flex items-center justify-between gap-1.5 rounded-2xl border border-[#ECF5F1]/10 bg-[#0F1715]/92 px-3 py-2 lg:hidden">
-        {STAGES.map(({ stage, label, Icon }, idx) => {
+        {stages.map(({ stage, label, Icon }, idx) => {
           const step = traceByStage.get(stage);
           const lit = activeStageIdx >= idx || Boolean(step);
           const urgentTone = isUrgent && idx >= 2 && lit;

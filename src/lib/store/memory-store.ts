@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { Lang } from "@/config/clinics";
+import type { ClinicConfig, Lang } from "@/config/clinics";
 import { buildSeedData } from "./seed";
 import type {
   AppendMessageInput,
@@ -68,8 +68,9 @@ export class MemoryClinicStore implements ClinicStore {
     clinicSlug: string,
     sessionKey: string,
     lang: Lang,
+    clinicOverride?: ClinicConfig,
   ): InternalBucket {
-    const seed = buildSeedData(clinicSlug, lang);
+    const seed = buildSeedData(clinicSlug, lang, new Date(), clinicOverride);
     const now = new Date().toISOString();
     const sessionId = makeId("sess");
 
@@ -126,6 +127,7 @@ export class MemoryClinicStore implements ClinicStore {
     clinicSlug: string,
     sessionKey: string,
     defaultLang: Lang = "sq",
+    clinicOverride?: ClinicConfig,
   ): Promise<SessionSnapshot> {
     const key = this.compositeKey(clinicSlug, sessionKey);
     const existingId = this.idByCompositeKey.get(key);
@@ -136,7 +138,7 @@ export class MemoryClinicStore implements ClinicStore {
       }
     }
 
-    const bucket = this.createFreshBucket(clinicSlug, sessionKey, defaultLang);
+    const bucket = this.createFreshBucket(clinicSlug, sessionKey, defaultLang, clinicOverride);
     if (this.bucketsById.size >= MAX_MEMORY_SESSIONS) {
       const oldestId = this.bucketsById.keys().next().value;
       if (oldestId) {
@@ -163,6 +165,7 @@ export class MemoryClinicStore implements ClinicStore {
     clinicSlug: string,
     sessionKey: string,
     defaultLang: Lang = "sq",
+    clinicOverride?: ClinicConfig,
   ): Promise<SessionSnapshot> {
     const key = this.compositeKey(clinicSlug, sessionKey);
     const existingId = this.idByCompositeKey.get(key);
@@ -179,7 +182,7 @@ export class MemoryClinicStore implements ClinicStore {
       this.idByCompositeKey.delete(key);
     }
 
-    const fresh = this.createFreshBucket(clinicSlug, sessionKey, defaultLang);
+    const fresh = this.createFreshBucket(clinicSlug, sessionKey, defaultLang, clinicOverride);
     this.bucketsById.set(fresh.session.id, fresh);
     this.idByCompositeKey.set(key, fresh.session.id);
     return cloneSnapshot(fresh);
