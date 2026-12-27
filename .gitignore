@@ -1,5 +1,6 @@
 node_modules/
 .next/
+.vercel/
 out/
 coverage/
 .env
@@ -11,3 +12,4 @@ tsconfig.tsbuildinfo
 *.log
 .DS_Store
 Thumbs.db
+.vercel

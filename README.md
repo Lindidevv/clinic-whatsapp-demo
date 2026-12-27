@@ -10,7 +10,7 @@
 [![WhatsApp Cloud API](https://img.shields.io/badge/Meta_WhatsApp-Cloud_API-10B981?style=for-the-badge&logo=whatsapp&logoColor=090E0D)](https://developers.facebook.com/docs/whatsapp/cloud-api)
 [![Bilingual SQ/EN](https://img.shields.io/badge/Bilingual-Shqip_%2F_English-D9B97E?style=for-the-badge&labelColor=090E0D)](#bilingual-flows)
 
-**[Launch Live Demo (`/demo/eds`)](https://clinic-whatsapp-demo.vercel.app/demo/eds)** · **[Second Clinic Preset (`/demo/vita-smile`)](https://clinic-whatsapp-demo.vercel.app/demo/vita-smile)** · **[Architecture](#architecture)** · **[30s Clinic Setup](#customize-for-any-clinic-in-30-seconds)**
+**[Launch Live Demo (`/demo/eds`)](https://clinic-whatsapp-demo-chi.vercel.app/demo/eds)** · **[Second Clinic Preset (`/demo/vita-smile`)](https://clinic-whatsapp-demo-chi.vercel.app/demo/vita-smile)** · **[Architecture](#architecture)** · **[30s Clinic Setup](#customize-for-any-clinic-in-30-seconds)**
 
 </div>
 
@@ -100,7 +100,7 @@ Dental and medical clinics lose high-value bookings every evening and weekend wh
 ## Quick Local Run (60 Seconds)
 
 ```bash
-git clone https://github.com/Lind-hack/clinic-whatsapp-demo.git
+git clone https://github.com/Lindidevv/clinic-whatsapp-demo.git
 cd clinic-whatsapp-demo
 npm install
 npm run dev
